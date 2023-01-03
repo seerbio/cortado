@@ -3,11 +3,9 @@ These are unit tests for the PSM Dataset Class:
 """
 import logging
 import pytest
-import numpy as np
 import pandas as pd
 
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import collect_list
 
 from cortado import PsmDataset
 
