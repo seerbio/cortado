@@ -17,3 +17,4 @@ except ImportError:
 
 # Here is where we can export public functions and classes.
 from cortado.dataset import PsmDataset
+from cortado.confidence import assign_confidence

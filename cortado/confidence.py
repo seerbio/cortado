@@ -1,0 +1,83 @@
+"""TODO: describe `confidence`"""
+import logging
+import numpy as np
+
+from crema.utils import listify
+
+LOGGER = logging.getLogger(__name__)
+
+
+def assign_confidence(
+    psms,
+    score_column=None,
+    desc=None,
+    eval_fdr=0.01,
+    method="mixmax",
+    pep_fdr_type="peptide-only",
+    backend="crema",
+):
+    """Assign confidence estimates to one or more collections of peptide-spectrum matches.
+
+    Parameters
+    ----------
+    psms : PsmDataset or list of PsmDataset objects
+        The collections of PSMs
+    score_column : str, optional
+        The score by which to rank the PSMs for confidence estimation. If
+        :code:`None`, the score that yields the most PSMs at the specified
+        false discovery rate threshold (`eval_fdr`), will be used.
+    desc : bool, optional
+        True if higher scores better, False if lower scores are better.
+        If None, crema will try both and use the
+        choice that yields the most PSMs at the specified false discovery
+        rate threshold (`eval_fdr`). If `score_column` is :code:`None`,
+        this parameter is ignored.
+    eval_fdr : float, optional
+        The false discovery rate threshold used to evaluate the best
+        `score_column` and `desc` to choose. This should range from 0 to 1.
+    method : {"mixmax","tdc"}, optional
+        The method to use when calculating the confidence estimates.
+    pep_fdr_type : {"psm-only","peptide-only",psm-peptide"}, optional
+        The method to use when calculating peptide level confidence estimates.
+    backend : {"crema"}, optional
+        The underlying implementation
+
+    Returns
+    -------
+    Confidence object or List of Confidence objects
+        The confidence estimates for each PsmDataset.
+    """
+    psms = listify(psms)
+    confs = []
+    for dset in psms:
+        conf = _assign_confidence(
+            dset,
+            score_column=score_column,
+            desc=desc,
+            eval_fdr=eval_fdr,
+            method=method,
+            pep_fdr_type=pep_fdr_type,
+            backend=backend,
+        )
+        confs.append(conf)
+
+    if len(confs) == 1:
+        return confs[0]
+
+    return confs
+
+
+def _assign_confidence(
+    dset,
+    score_column,
+    desc,
+    eval_fdr,
+    method,
+    pep_fdr_type,
+    backend,
+):
+    """
+    Compute confidence estimates for a single dataset by querying appropriate data,
+    then invoking the backend implementation.
+    """
+    raise NotImplementedError()
