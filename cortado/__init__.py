@@ -14,3 +14,6 @@ except ImportError:
         __version__ = get_distribution("cortado-ms").version
     except DistributionNotFound:
         pass
+
+# Here is where we can export public functions and classes.
+from cortado.dataset import PsmDataset
