@@ -50,9 +50,7 @@ def main(file_root: str, output_dir: str):
 
     logging.info("cortado")
     logging.info("Written by Seth Just for ")
-    logging.info(
-        "Seer, Inc. (https://seer.bio/)"
-    )
+    logging.info("Seer, Inc. (https://seer.bio/)")
     logging.info("Command issued:")
     logging.info("%s", " ".join(sys.argv))
     logging.info("")
@@ -60,14 +58,14 @@ def main(file_root: str, output_dir: str):
     logging.info("=================")
 
     # Create dataset object
-    #TODO
+    # TODO
 
     # Assign confidence
-    #TODO
+    # TODO
 
     # Write result to file
     # logging.info("Writing results...")
-    #TODO
+    # TODO
 
     # Calculate how long the confidence estimation took
     end_time = time.time()
