@@ -14,7 +14,7 @@ from cortado import PsmDataset
 
 def quiet_py4j():
     """Suppress spark logging for the test context."""
-    logger = logging.getLogger('py4j')
+    logger = logging.getLogger("py4j")
     logger.setLevel(logging.WARN)
 
 
@@ -22,13 +22,13 @@ def quiet_py4j():
 def spark_session(request):
     """Fixture for creating a spark context."""
 
-    spark = (SparkSession
-             .builder
-             .master('local[2]')
-             # .config('spark.jars.packages', 'com.databricks:spark-avro_2.11:3.0.1')
-             .appName('pytest-pyspark-local-testing')
-             # .enableHiveSupport()
-             .getOrCreate())
+    spark = (
+        SparkSession.builder.master("local[2]")
+        # .config('spark.jars.packages', 'com.databricks:spark-avro_2.11:3.0.1')
+        .appName("pytest-pyspark-local-testing")
+        # .enableHiveSupport()
+        .getOrCreate()
+    )
     request.addfinalizer(lambda: spark.stop())
 
     quiet_py4j()
@@ -78,9 +78,8 @@ def test_properties(simple_df):
     assert psms.protein_delim == ","
     pd.testing.assert_frame_equal(
         psms.scores.toPandas(),
-        simple_df.toPandas().loc[:, ["combined p-value", "x"]]
+        simple_df.toPandas().loc[:, ["combined p-value", "x"]],
     )
     pd.testing.assert_frame_equal(
-        psms.targets.toPandas(),
-        simple_df.toPandas().loc[:, ["target"]]
+        psms.targets.toPandas(), simple_df.toPandas().loc[:, ["target"]]
     )
