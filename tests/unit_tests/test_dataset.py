@@ -1,17 +1,15 @@
 """
 These are unit tests for the PSM Dataset Class:
 """
-import logging
-import pytest
 import pandas as pd
 
 from cortado import PsmDataset
 
 
-def test_create_object(simple_df):
+def test_create_object(basic_crux_spark_df):
     """Ensures that a PsmDataset object can be initialized properly."""
     psms = PsmDataset(
-        psms=simple_df,
+        psms=basic_crux_spark_df,
         target_column="target",
         spectrum_columns=["file", "scan"],
         score_columns=["combined p-value", "x"],
@@ -22,10 +20,10 @@ def test_create_object(simple_df):
     assert isinstance(psms, PsmDataset)
 
 
-def test_properties(simple_df):
+def test_properties(basic_crux_spark_df):
     """Check the public properties of the PsmDataset object."""
     psms = PsmDataset(
-        psms=simple_df,
+        psms=basic_crux_spark_df,
         target_column="target",
         spectrum_columns=["file", "scan"],
         score_columns=["combined p-value", "x"],
@@ -41,8 +39,9 @@ def test_properties(simple_df):
     assert psms.protein_delim == ","
     pd.testing.assert_frame_equal(
         psms.scores.toPandas(),
-        simple_df.toPandas().loc[:, ["combined p-value", "x"]],
+        basic_crux_spark_df.toPandas().loc[:, ["combined p-value", "x"]],
     )
     pd.testing.assert_frame_equal(
-        psms.targets.toPandas(), simple_df.toPandas().loc[:, ["target"]]
+        psms.targets.toPandas(),
+        basic_crux_spark_df.toPandas().loc[:, ["target"]],
     )
