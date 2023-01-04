@@ -2,6 +2,7 @@
 import logging
 import numpy as np
 
+from cortado import PsmDataset
 from crema.utils import listify
 
 LOGGER = logging.getLogger(__name__)
@@ -68,7 +69,7 @@ def assign_confidence(
 
 
 def _assign_confidence(
-    dset,
+    dset: PsmDataset,
     score_column,
     desc,
     eval_fdr,
@@ -80,4 +81,35 @@ def _assign_confidence(
     Compute confidence estimates for a single dataset by querying appropriate data,
     then invoking the backend implementation.
     """
-    raise NotImplementedError()
+    if method != "mixmax":
+        raise NotImplementedError(
+            f'Unsupported method: {method}. Only the "mixmax" method is supported!'
+        )
+    if backend != "crema":
+        raise NotImplementedError(
+            f'Unsupported backend: {backend}. Only the "crema" backend is supported!'
+        )
+
+    if pep_fdr_type == "peptide-only":
+        # Compute best scoring PSM for each peptide
+        # TODO
+        raise NotImplementedError(
+            "TODO: IMPORTANT! Implement peptide-only FDR "
+        )
+    elif pep_fdr_type == "psm-only":
+        pass
+    else:
+        raise NotImplementedError(
+            f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only" and "psm-only" are supported!'
+        )
+
+    # Frame of sorted (score, target) pairs.
+    # qvalues.py::mixmax expected combined_sorted scores
+    # to be sorted from best to worst
+    score_tgt = dset.data.select(score_column, dset.targets.columns[0]).sort(
+        score_column, ascending=not desc
+    )
+
+    # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
+    score_tgt_df = score_tgt.toPandas()
+    # TODO
