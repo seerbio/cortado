@@ -14,7 +14,7 @@ def test_confidence(simple_psms: PsmDataset):
     conf = assign_confidence(
         simple_psms,
         score_column="x",
-        desc=True,  # TODO?
+        desc=True,
         pep_fdr_type="psm-only",  # no filtering/competition
         method="mixmax",
         backend="crema",
@@ -42,7 +42,7 @@ def test_confidence_peptide_only(simple_psms: PsmDataset):
     conf = assign_confidence(
         simple_psms,
         score_column="x",
-        desc=True,  # TODO?
+        desc=True,
         pep_fdr_type="peptide-only",
         method="mixmax",
         backend="crema",
