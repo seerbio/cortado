@@ -3,6 +3,7 @@ import logging
 import numpy as np
 
 from cortado import PsmDataset
+from crema.qvalues import mixmax
 from crema.utils import listify
 
 LOGGER = logging.getLogger(__name__)
@@ -85,10 +86,6 @@ def _assign_confidence(
         raise NotImplementedError(
             f'Unsupported method: {method}. Only the "mixmax" method is supported!'
         )
-    if backend != "crema":
-        raise NotImplementedError(
-            f'Unsupported backend: {backend}. Only the "crema" backend is supported!'
-        )
 
     if pep_fdr_type == "peptide-only":
         # Compute best scoring PSM for each peptide
@@ -97,19 +94,35 @@ def _assign_confidence(
             "TODO: IMPORTANT! Implement peptide-only FDR "
         )
     elif pep_fdr_type == "psm-only":
+        # No filtering performed; this will only work for smaller datasets!
         pass
     else:
         raise NotImplementedError(
             f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only" and "psm-only" are supported!'
         )
 
-    # Frame of sorted (score, target) pairs.
-    # qvalues.py::mixmax expected combined_sorted scores
-    # to be sorted from best to worst
-    score_tgt = dset.data.select(score_column, dset.targets.columns[0]).sort(
-        score_column, ascending=not desc
-    )
+    if backend == "crema":
+        tgt_column = dset.targets.columns[0]  # TODO: ugly
 
-    # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
-    score_tgt_df = score_tgt.toPandas()
-    # TODO
+        # Frame of sorted (score, target) pairs.
+        # qvalues.py::mixmax expected combined_sorted scores
+        # to be sorted from best to worst
+        score_tgt = dset.data.select(score_column, tgt_column).sort(
+            score_column, ascending=not desc
+        )
+
+        # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
+        score_tgt_df = score_tgt.toPandas()
+
+        # Build transformed arrays that will be passed to the backend
+        score = score_tgt_df[score_column].to_numpy()
+        tgt = score_tgt_df[tgt_column]
+
+        tgt_scores = score_tgt_df[tgt][score_column].to_numpy()[::-1]
+        dec_scores = score_tgt_df[~tgt][score_column].to_numpy()[::-1]
+
+        return mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
+
+    raise NotImplementedError(
+        f'Unsupported backend: {backend}. Only the "crema" backend is supported!'
+    )
