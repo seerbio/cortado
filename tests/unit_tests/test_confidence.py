@@ -39,7 +39,6 @@ def test_confidence(simple_psms: PsmDataset):
     # TODO: other assertions
 
 
-@pytest.mark.xfail(reason="TODO: peptide-only FDR")
 def test_confidence_peptide_only(simple_psms: PsmDataset):
     """Test that we can compute confidence at the peptide level"""
     conf = assign_confidence(
@@ -106,7 +105,6 @@ def test_confidence_real(real_spark_df):
     # TODO: other assertions
 
 
-@pytest.mark.xfail(reason="TODO: peptide-only FDR")
 def test_confidence_peptide_only_real(real_spark_df):
     """Test that we can compute confidence at the peptide level on a more real-world dataset"""
     dataset = PsmDataset(
