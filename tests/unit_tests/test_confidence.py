@@ -106,6 +106,41 @@ def test_confidence_peptide_only(multifile_psms: PsmDataset):
     )  # if pi0 is 1, all q-values should be 1
 
     # Assert we only get one q-value per peptide
+    assert conf[1][multifile_psms.peptide_column].nunique() == len(conf[1])
+
+    # TODO: other assertions
+
+
+def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
+    """Test that we can compute confidence at the PSM level across multiple files"""
+    conf = assign_confidence(
+        multifile_psms,
+        score_column="x",
+        desc=True,
+        pep_fdr_type="psm-only",
+        method="mixmax",
+        backend="crema",
+    )
+
+    assert conf is not None
+
+    pi0 = conf[0]
+    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
+
+    qvals = conf[1]["q-value"]
+
+    assert pi0 >= 0 and pi0 <= 1
+    assert all(q >= 0 and q <= 1 for q in qvals)
+    assert pi0 != 0 or all(
+        q == 0 for q in qvals
+    )  # if pi0 is 0, all q-values should be 0
+    assert pi0 != 1 or all(
+        q == 1 for q in qvals
+    )  # if pi0 is 1, all q-values should be 1
+
+    # Assert we only get multiple q-values for at least some peptides
+    assert conf[1][multifile_psms.peptide_column].nunique() < len(conf[1])
+
     # TODO: other assertions
 
 
