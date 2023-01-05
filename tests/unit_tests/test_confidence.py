@@ -138,7 +138,7 @@ def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
         q == 1 for q in qvals
     )  # if pi0 is 1, all q-values should be 1
 
-    # Assert we only get multiple q-values for at least some peptides
+    # Assert we get multiple q-values for at least some peptides
     assert conf[1][multifile_psms.peptide_column].nunique() < len(conf[1])
 
     # TODO: other assertions
