@@ -3,6 +3,7 @@ import logging
 
 import numpy as np
 import pandas as pd
+import pyspark.sql
 
 from cortado import PsmDataset
 from crema.qvalues import mixmax
@@ -83,27 +84,48 @@ def _assign_confidence(
             f'Unsupported method: {method}. Only the "mixmax" method is supported!'
         )
 
-    if pep_fdr_type == "peptide-only":
-        # Compute best scoring PSM for each peptide
-        # TODO
-        raise NotImplementedError(
-            "TODO: IMPORTANT! Implement peptide-only FDR "
-        )
-    elif pep_fdr_type == "psm-only":
+    data = None
+
+    if pep_fdr_type == "psm-only":
         # No filtering performed; this will only work for smaller datasets!
-        pass
+        data = dset.data
+    elif pep_fdr_type == "peptide-only":
+        # Compute best scoring PSM for each peptide
+
+        scores = getattr(dset.data, score_column)
+
+        # best first; we will take rank 1
+        window = pyspark.sql.Window.partitionBy(dset.peptides).orderBy(
+            scores if desc else scores.desc()
+        )
+
+        data = (
+            dset.data.select(
+                "*", pyspark.sql.functions.rank().over(window).alias("rank")
+            )
+            .filter(pyspark.sql.functions.col("rank") == 1)
+            .drop("rank")
+        )
     else:
         raise NotImplementedError(
             f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only" and "psm-only" are supported!'
         )
 
+    assert data is not None
+
     if backend == "crema":
+        rows = data.count()
+        if rows > 1000000:
+            LOGGER.warning(
+                "Attempting to process %d rows with `crema`; this is not recommended!",
+                rows,
+            )
         tgt_column = dset.target_column
 
         # Frame of sorted (score, target) pairs.
         # qvalues.py::mixmax expected combined_sorted scores
         # to be sorted from best to worst
-        score_tgt = dset.data.select(
+        score_tgt = data.select(
             *sum(
                 [
                     [
