@@ -94,14 +94,17 @@ def _assign_confidence(
 
         scores = getattr(dset.data, score_column)
 
-        # best first; we will take rank 1
-        window = pyspark.sql.Window.partitionBy(dset.peptides).orderBy(
-            scores if desc else scores.desc()
+        window = (
+            pyspark.sql.Window.partitionBy(dset.peptides)
+            # best first; we will take rank 1
+            .orderBy(scores if desc else scores.desc())
         )
 
         data = (
             dset.data.select(
-                "*", pyspark.sql.functions.rank().over(window).alias("rank")
+                "*",
+                # Note: we use row_number() instead of rank() to (arbitrarily) resolve ties
+                pyspark.sql.functions.row_number().over(window).alias("rank"),
             )
             .filter(pyspark.sql.functions.col("rank") == 1)
             .drop("rank")
