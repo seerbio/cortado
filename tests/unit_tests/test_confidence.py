@@ -18,7 +18,7 @@ def test_confidence(simple_psms: PsmDataset):
     conf = assign_confidence(
         simple_psms,
         score_column="x",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",  # no filtering/competition
         method="mixmax",
         backend="crema",
@@ -83,7 +83,7 @@ def test_confidence_peptide_only(multifile_psms: PsmDataset):
     conf = assign_confidence(
         multifile_psms,
         score_column="x",
-        desc=True,
+        desc=False,
         pep_fdr_type="peptide-only",
         method="mixmax",
         backend="crema",
@@ -116,7 +116,7 @@ def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
     conf = assign_confidence(
         multifile_psms,
         score_column="x",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",
         method="mixmax",
         backend="crema",
@@ -159,7 +159,7 @@ def test_confidence_real(real_spark_df):
     conf = assign_confidence(
         dataset,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",  # no filtering/competition
         method="mixmax",
         backend="crema",
@@ -199,7 +199,7 @@ def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
     conf = assign_confidence(
         dset,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="peptide-only",
         method="mixmax",
         backend="crema",
@@ -266,7 +266,7 @@ def test_confidence_peptide_only_multifile_real(
     conf = assign_confidence(
         multifile_real_psms,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="peptide-only",
         method="mixmax",
         backend="crema",
@@ -312,7 +312,7 @@ def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
     conf = assign_confidence(
         multifile_real_psms,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",
         method="mixmax",
         backend="crema",
@@ -336,5 +336,115 @@ def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
 
     # Assert we get multiple q-values for at least some peptides
     assert conf[1][multifile_real_psms.peptide_column].nunique() < len(conf[1])
+
+    # TODO: other assertions
+
+
+@pytest.fixture
+def asc_scores():
+    """Array of (score, target) pairs where target scores are, on average, higher"""
+    rand = np.random.RandomState(0)
+
+    return [(s, True) for s in rand.randn(16)] + [
+        (s, False) for s in (rand.randn(16) - 1)
+    ]
+
+
+@pytest.fixture
+def asc_psms(asc_scores, spark_session) -> PsmDataset:
+    """PsmDataset where targets have higher scores than decoys"""
+    df = pd.DataFrame(
+        [
+            {"score": s, "tgt": t, "spec": i, "pep": i, "prot": ""}
+            for (i, (s, t)) in enumerate(asc_scores)
+        ]
+    )
+
+    assert (
+        df[df["tgt"]].mean()["score"] > df[~df["tgt"]].mean()["score"]
+    ), "Scores are not ascending!!"
+
+    return PsmDataset(
+        spark_session.createDataFrame(df),
+        target_column="tgt",
+        spectrum_columns="spec",
+        score_columns="score",
+        peptide_column="pep",
+        protein_column="prot",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
+def desc_psms(asc_scores, spark_session) -> PsmDataset:
+    """PsmDataset where targets have lower scores than decoys"""
+    df = pd.DataFrame(
+        [
+            {"score": -s, "tgt": t, "spec": i, "pep": i, "prot": ""}
+            for (i, (s, t)) in enumerate(asc_scores)
+        ]
+    )
+
+    assert (
+        df[df["tgt"]].mean()["score"] < df[~df["tgt"]].mean()["score"]
+    ), "Scores are not descending!!"
+
+    return PsmDataset(
+        spark_session.createDataFrame(df),
+        target_column="tgt",
+        spectrum_columns="spec",
+        score_columns="score",
+        peptide_column="pep",
+        protein_column="prot",
+        protein_delim=";",
+    )
+
+
+def test_confidence_ascending(asc_psms: PsmDataset):
+    """Test that we can compute confidence at the PSM level"""
+    conf = assign_confidence(
+        asc_psms,
+        score_column="score",
+        desc=False,
+        pep_fdr_type="psm-only",  # no filtering/competition
+        method="mixmax",
+        backend="crema",
+    )
+
+    assert conf is not None
+
+    pi0 = conf[0]
+    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
+
+    qvals = conf[1]["q-value"].values
+
+    assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
+    assert all(q >= 0 and q <= 1 for q in qvals), qvals
+    assert any(q < 1 for q in qvals)
+
+    # TODO: other assertions
+
+
+def test_confidence_descending(desc_psms: PsmDataset):
+    """Test that we can compute confidence at the PSM level"""
+    conf = assign_confidence(
+        desc_psms,
+        score_column="score",
+        desc=True,
+        pep_fdr_type="psm-only",  # no filtering/competition
+        method="mixmax",
+        backend="crema",
+    )
+
+    assert conf is not None
+
+    pi0 = conf[0]
+    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
+
+    qvals = conf[1]["q-value"].values
+
+    assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
+    assert all(q >= 0 and q <= 1 for q in qvals), qvals
+    assert any(q < 1 for q in qvals)
 
     # TODO: other assertions
