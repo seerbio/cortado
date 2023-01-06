@@ -84,6 +84,10 @@ def _assign_confidence(
             f'Unsupported method: {method}. Only the "mixmax" method is supported!'
         )
 
+    if desc is None:
+        raise ValueError("`desc` must be specified!")
+    desc = bool(desc)
+
     data = None
 
     if pep_fdr_type == "psm-only":
@@ -127,20 +131,20 @@ def _assign_confidence(
 
         # Frame of sorted (score, target) pairs.
         # qvalues.py::mixmax expected combined_sorted scores
-        # to be sorted from best to worst
+        # to be sorted from best to worst, but requires descending
+        # scores to be transformed; it's easiest to do that here.
         score_tgt = data.select(
-            *sum(
-                [
-                    [
-                        score_column,
-                        tgt_column,
-                        dset.peptide_column,
-                    ],
-                    dset.spectrum_columns,
-                ],
-                [],
-            )
-        ).sort(score_column, ascending=not desc)
+            [
+                score_column
+                if not desc
+                else (-pyspark.sql.functions.col(score_column)).alias(
+                    score_column
+                ),
+                tgt_column,
+                dset.peptide_column,
+            ]
+            + dset.spectrum_columns
+        ).sort(score_column, ascending=False)
 
         # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
         score_tgt_df = score_tgt.toPandas()

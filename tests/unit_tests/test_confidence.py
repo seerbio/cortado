@@ -18,7 +18,7 @@ def test_confidence(simple_psms: PsmDataset):
     conf = assign_confidence(
         simple_psms,
         score_column="x",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",  # no filtering/competition
         method="mixmax",
         backend="crema",
@@ -83,7 +83,7 @@ def test_confidence_peptide_only(multifile_psms: PsmDataset):
     conf = assign_confidence(
         multifile_psms,
         score_column="x",
-        desc=True,
+        desc=False,
         pep_fdr_type="peptide-only",
         method="mixmax",
         backend="crema",
@@ -116,7 +116,7 @@ def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
     conf = assign_confidence(
         multifile_psms,
         score_column="x",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",
         method="mixmax",
         backend="crema",
@@ -159,7 +159,7 @@ def test_confidence_real(real_spark_df):
     conf = assign_confidence(
         dataset,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",  # no filtering/competition
         method="mixmax",
         backend="crema",
@@ -199,7 +199,7 @@ def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
     conf = assign_confidence(
         dset,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="peptide-only",
         method="mixmax",
         backend="crema",
@@ -266,7 +266,7 @@ def test_confidence_peptide_only_multifile_real(
     conf = assign_confidence(
         multifile_real_psms,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="peptide-only",
         method="mixmax",
         backend="crema",
@@ -312,7 +312,7 @@ def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
     conf = assign_confidence(
         multifile_real_psms,
         score_column="primary",
-        desc=True,
+        desc=False,
         pep_fdr_type="psm-only",
         method="mixmax",
         backend="crema",
@@ -346,7 +346,7 @@ def asc_scores():
     rand = np.random.RandomState(0)
 
     return [(s, True) for s in rand.randn(16)] + [
-        (s, False) for s in rand.rand(16) - 1
+        (s, False) for s in (rand.randn(16) - 1)
     ]
 
 
