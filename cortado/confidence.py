@@ -1,6 +1,9 @@
 """TODO: describe `confidence`"""
 import logging
+
 import numpy as np
+import pandas as pd
+import pyspark.sql
 
 from cortado import PsmDataset
 from crema.qvalues import mixmax
@@ -13,7 +16,6 @@ def assign_confidence(
     psms,
     score_column=None,
     desc=None,
-    eval_fdr=0.01,
     method="mixmax",
     pep_fdr_type="peptide-only",
     backend="crema",
@@ -34,9 +36,6 @@ def assign_confidence(
         choice that yields the most PSMs at the specified false discovery
         rate threshold (`eval_fdr`). If `score_column` is :code:`None`,
         this parameter is ignored.
-    eval_fdr : float, optional
-        The false discovery rate threshold used to evaluate the best
-        `score_column` and `desc` to choose. This should range from 0 to 1.
     method : {"mixmax","tdc"}, optional
         The method to use when calculating the confidence estimates.
     pep_fdr_type : {"psm-only","peptide-only",psm-peptide"}, optional
@@ -56,7 +55,6 @@ def assign_confidence(
             dset,
             score_column=score_column,
             desc=desc,
-            eval_fdr=eval_fdr,
             method=method,
             pep_fdr_type=pep_fdr_type,
             backend=backend,
@@ -73,7 +71,6 @@ def _assign_confidence(
     dset: PsmDataset,
     score_column,
     desc,
-    eval_fdr,
     method,
     pep_fdr_type,
     backend,
@@ -87,41 +84,91 @@ def _assign_confidence(
             f'Unsupported method: {method}. Only the "mixmax" method is supported!'
         )
 
-    if pep_fdr_type == "peptide-only":
-        # Compute best scoring PSM for each peptide
-        # TODO
-        raise NotImplementedError(
-            "TODO: IMPORTANT! Implement peptide-only FDR "
-        )
-    elif pep_fdr_type == "psm-only":
+    data = None
+
+    if pep_fdr_type == "psm-only":
         # No filtering performed; this will only work for smaller datasets!
-        pass
+        data = dset.data
+    elif pep_fdr_type == "peptide-only":
+        # Compute best scoring PSM for each peptide
+
+        scores = getattr(dset.data, score_column)
+
+        window = (
+            pyspark.sql.Window.partitionBy(dset.peptides)
+            # best first; we will take rank 1
+            .orderBy(scores if desc else scores.desc())
+        )
+
+        data = (
+            dset.data.select(
+                "*",
+                # Note: we use row_number() instead of rank() to (arbitrarily) resolve ties
+                pyspark.sql.functions.row_number().over(window).alias("rank"),
+            )
+            .filter(pyspark.sql.functions.col("rank") == 1)
+            .drop("rank")
+        )
     else:
         raise NotImplementedError(
             f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only" and "psm-only" are supported!'
         )
 
+    assert data is not None
+
     if backend == "crema":
-        tgt_column = dset.targets.columns[0]  # TODO: ugly
+        rows = data.count()
+        if rows > 1000000:
+            LOGGER.warning(
+                "Attempting to process %d rows with `crema`; this is not recommended!",
+                rows,
+            )
+        tgt_column = dset.target_column
 
         # Frame of sorted (score, target) pairs.
         # qvalues.py::mixmax expected combined_sorted scores
         # to be sorted from best to worst
-        score_tgt = dset.data.select(score_column, tgt_column).sort(
-            score_column, ascending=not desc
-        )
+        score_tgt = data.select(
+            *sum(
+                [
+                    [
+                        score_column,
+                        tgt_column,
+                        dset.peptide_column,
+                    ],
+                    dset.spectrum_columns,
+                ],
+                [],
+            )
+        ).sort(score_column, ascending=not desc)
 
         # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
         score_tgt_df = score_tgt.toPandas()
 
         # Build transformed arrays that will be passed to the backend
+
         score = score_tgt_df[score_column].to_numpy()
         tgt = score_tgt_df[tgt_column]
 
+        # qvalues.py::calculate_mixmax_qval expects target scores
+        # and decoy scores to be sorted from worst to best
         tgt_scores = score_tgt_df[tgt][score_column].to_numpy()[::-1]
         dec_scores = score_tgt_df[~tgt][score_column].to_numpy()[::-1]
 
-        return mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
+        pi0, qvals = mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
+
+        assert (
+            len(qvals) == tgt.sum()
+        ), f"Got unexpected number of q-values: {len(qvals)} (expected: {tgt.sum()})"
+
+        # Zip together target PSM info with q-value array. The returned q-values are
+        # sorted from worst to best, so they must be reversed to match the frame.
+        result_df = score_tgt_df[tgt].reset_index()
+        result_df["q-value"] = pd.Series(qvals[::-1])
+
+        assert "q-value" in result_df.columns
+
+        return (pi0, result_df)
 
     raise NotImplementedError(
         f'Unsupported backend: {backend}. Only the "crema" backend is supported!'

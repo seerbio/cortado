@@ -98,17 +98,17 @@ class PsmDataset:
     @property
     def spectra(self):
         """The mass spectrum identifiers as a :py:class:`pyspark.sql.DataFrame`."""
-        return self.data.select(self._spectrum_columns)
+        return self.data.select(self.spectrum_columns)
 
     @property
     def peptides(self):
-        """The peptides as a :py:class:`pyspark.sql.DataFrame`."""
-        return self.data.select(self._peptide_column)
+        """The peptides as a :py:class:`pyspark.sql.Column`."""
+        return getattr(self.data, self.peptide_column)
 
     @property
     def proteins(self):
-        """The proteins as a :py:class:`pyspark.sql.DataFrame`."""
-        return self.data.select(self._protein_column)
+        """The proteins as a :py:class:`pyspark.sql.Column`."""
+        return getattr(self.data, self.protein_column)
 
     @property
     def scores(self):
@@ -117,13 +117,33 @@ class PsmDataset:
 
     @property
     def targets(self):
-        """The PSM target/decoy column as a :py:class:`pyspark.sql.DataFrame`"""
-        return self.data.select(self._target_column)
+        """The PSM target/decoy column as a :py:class:`pyspark.sql.Column`"""
+        return getattr(self.data, self.target_column)
+
+    @property
+    def spectrum_columns(self):
+        """The names of the columns giving spectrum information."""
+        return self._spectrum_columns
+
+    @property
+    def peptide_column(self):
+        """The name of the column giving peptide information."""
+        return self._peptide_column
+
+    @property
+    def protein_column(self):
+        """The name of the column giving protein information."""
+        return self._protein_column
 
     @property
     def score_columns(self):
         """The list of columns giving scores."""
         return self._score_columns
+
+    @property
+    def target_column(self):
+        """The list of columns giving scores."""
+        return self._target_column
 
     @property
     def protein_delim(self) -> str:

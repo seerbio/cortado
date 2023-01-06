@@ -3,6 +3,8 @@ These tests verify the confidence implementations function as expected
 """
 import logging
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from cortado import PsmDataset, assign_confidence
@@ -27,23 +29,59 @@ def test_confidence(simple_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
+    qvals = conf[1]["q-value"].values
+
     assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in conf[1])
+    assert all(q >= 0 and q <= 1 for q in qvals), qvals
     assert pi0 != 0 or all(
-        q == 0 for q in conf[1]
+        q == 0 for q in qvals
     )  # if pi0 is 0, all q-values should be 0
     assert pi0 != 1 or all(
-        q == 1 for q in conf[1]
+        q == 1 for q in qvals
     )  # if pi0 is 1, all q-values should be 1
 
     # TODO: other assertions
 
 
-@pytest.mark.xfail(reason="TODO: peptide-only FDR")
-def test_confidence_peptide_only(simple_psms: PsmDataset):
+@pytest.fixture
+def multifile_crux_df(basic_crux_df):
+    """Synthesize a dataset with multiple files"""
+
+    file2_df = basic_crux_df.copy()
+    file2_df["file"] = "f2"
+
+    # Shuffle the scores for the second file
+    rand = np.random.RandomState(0)  # use deterministic seed
+    file2_df["x"] = rand.permutation(basic_crux_df["x"].values)
+
+    return pd.concat(
+        [basic_crux_df, file2_df],
+        axis="index",
+    )
+
+
+@pytest.fixture
+def multifile_psms(spark_session, multifile_crux_df):
+    """PsmDataset containing multiple files"""
+    df = multifile_crux_df
+    df["target"] = df["target/decoy"].replace({"target": True, "decoy": False})
+    df = df.drop(columns="target/decoy")
+
+    return PsmDataset(
+        psms=spark_session.createDataFrame(df),
+        target_column="target",
+        spectrum_columns=["scan", "spectrum precursor m/z"],
+        score_columns=["combined p-value", "x"],
+        peptide_column="sequence",
+        protein_column="protein id",
+        protein_delim=",",
+    )
+
+
+def test_confidence_peptide_only(multifile_psms: PsmDataset):
     """Test that we can compute confidence at the peptide level"""
     conf = assign_confidence(
-        simple_psms,
+        multifile_psms,
         score_column="x",
         desc=True,
         pep_fdr_type="peptide-only",
@@ -56,14 +94,52 @@ def test_confidence_peptide_only(simple_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
+    qvals = conf[1]["q-value"]
+
     assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in conf[1])
+    assert all(q >= 0 and q <= 1 for q in qvals)
     assert pi0 != 0 or all(
-        q == 0 for q in conf[1]
+        q == 0 for q in qvals
     )  # if pi0 is 0, all q-values should be 0
     assert pi0 != 1 or all(
-        q == 1 for q in conf[1]
+        q == 1 for q in qvals
     )  # if pi0 is 1, all q-values should be 1
+
+    # Assert we only get one q-value per peptide
+    assert conf[1][multifile_psms.peptide_column].nunique() == len(conf[1])
+
+    # TODO: other assertions
+
+
+def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
+    """Test that we can compute confidence at the PSM level across multiple files"""
+    conf = assign_confidence(
+        multifile_psms,
+        score_column="x",
+        desc=True,
+        pep_fdr_type="psm-only",
+        method="mixmax",
+        backend="crema",
+    )
+
+    assert conf is not None
+
+    pi0 = conf[0]
+    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
+
+    qvals = conf[1]["q-value"]
+
+    assert pi0 >= 0 and pi0 <= 1
+    assert all(q >= 0 and q <= 1 for q in qvals)
+    assert pi0 != 0 or all(
+        q == 0 for q in qvals
+    )  # if pi0 is 0, all q-values should be 0
+    assert pi0 != 1 or all(
+        q == 1 for q in qvals
+    )  # if pi0 is 1, all q-values should be 1
+
+    # Assert we get multiple q-values for at least some peptides
+    assert conf[1][multifile_psms.peptide_column].nunique() < len(conf[1])
 
     # TODO: other assertions
 
@@ -94,22 +170,23 @@ def test_confidence_real(real_spark_df):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
+    qvals = conf[1]["q-value"]
+
     assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in conf[1])
+    assert all(q >= 0 and q <= 1 for q in qvals)
     assert pi0 != 0 or all(
-        q == 0 for q in conf[1]
+        q == 0 for q in qvals
     )  # if pi0 is 0, all q-values should be 0
     assert pi0 != 1 or all(
-        q == 1 for q in conf[1]
+        q == 1 for q in qvals
     )  # if pi0 is 1, all q-values should be 1
 
     # TODO: other assertions
 
 
-@pytest.mark.xfail(reason="TODO: peptide-only FDR")
-def test_confidence_peptide_only_real(real_spark_df):
-    """Test that we can compute confidence at the peptide level on a more real-world dataset"""
-    dataset = PsmDataset(
+def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
+    """Test that we can compute confidence at the peptide level"""
+    dset = PsmDataset(
         real_spark_df,
         target_column="target",
         spectrum_columns=["id"],
@@ -120,7 +197,7 @@ def test_confidence_peptide_only_real(real_spark_df):
     )
 
     conf = assign_confidence(
-        dataset,
+        dset,
         score_column="primary",
         desc=True,
         pep_fdr_type="peptide-only",
@@ -133,13 +210,131 @@ def test_confidence_peptide_only_real(real_spark_df):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
+    qvals = conf[1]["q-value"]
+
     assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in conf[1])
+    assert all(q >= 0 and q <= 1 for q in qvals)
     assert pi0 != 0 or all(
-        q == 0 for q in conf[1]
+        q == 0 for q in qvals
     )  # if pi0 is 0, all q-values should be 0
     assert pi0 != 1 or all(
-        q == 1 for q in conf[1]
+        q == 1 for q in qvals
     )  # if pi0 is 1, all q-values should be 1
+
+    # Assert we only get one q-value per peptide
+    assert conf[1][dset.peptide_column].nunique() == len(conf[1])
+
+    # TODO: other assertions
+
+
+@pytest.fixture
+def multifile_real_df(spark_session, real_spark_df):
+    """Synthesize a dataset with multiple files from real EncyclopeDIA results"""
+    file1_df = real_spark_df.toPandas()
+    file2_df = file1_df.copy()
+    file2_df["id"] = "DUPE_" + file1_df["id"]
+
+    # Shuffle the scores for the second file
+    rand = np.random.RandomState(0)  # use deterministic seed
+    file2_df["primary"] = rand.permutation(file1_df["primary"].values)
+
+    pdf = pd.concat(
+        [file1_df, file2_df],
+        axis="index",
+    )
+    return spark_session.createDataFrame(pdf)
+
+
+@pytest.fixture
+def multifile_real_psms(multifile_real_df):
+    """PsmDataset containing "real" data from multiple files"""
+    return PsmDataset(
+        multifile_real_df,
+        target_column="target",
+        spectrum_columns=["id"],
+        score_columns=["primary"],
+        peptide_column="sequence",
+        protein_column="protein",
+        protein_delim=";",
+    )
+
+
+def test_confidence_peptide_only_multifile_real(
+    multifile_real_psms: PsmDataset,
+):
+    """Test that we can compute confidence at the PSM level across multiple files"""
+    conf = assign_confidence(
+        multifile_real_psms,
+        score_column="primary",
+        desc=True,
+        pep_fdr_type="peptide-only",
+        method="mixmax",
+        backend="crema",
+    )
+
+    assert conf is not None
+
+    pi0 = conf[0]
+    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
+
+    qvals = conf[1]["q-value"]
+
+    assert pi0 >= 0 and pi0 <= 1
+    assert all(q >= 0 and q <= 1 for q in qvals)
+    assert pi0 != 0 or all(
+        q == 0 for q in qvals
+    )  # if pi0 is 0, all q-values should be 0
+    assert pi0 != 1 or all(
+        q == 1 for q in qvals
+    )  # if pi0 is 1, all q-values should be 1
+
+    # Assert we only get one q-value per peptide
+    with pd.option_context(
+        "display.max_columns", None, "display.max_colwidth", None
+    ):
+        df = conf[1]
+        print(
+            df[
+                df.duplicated(
+                    subset=[multifile_real_psms.peptide_column], keep=False
+                )
+            ]
+        )
+    assert conf[1][multifile_real_psms.peptide_column].nunique() == len(
+        conf[1]
+    )
+
+    # TODO: other assertions
+
+
+def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
+    """Test that we can compute confidence at the PSM level across multiple files"""
+    conf = assign_confidence(
+        multifile_real_psms,
+        score_column="primary",
+        desc=True,
+        pep_fdr_type="psm-only",
+        method="mixmax",
+        backend="crema",
+    )
+
+    assert conf is not None
+
+    pi0 = conf[0]
+    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
+
+    qvals = conf[1]["q-value"]
+
+    assert pi0 >= 0 and pi0 <= 1
+    assert all(q >= 0 and q <= 1 for q in qvals)
+    assert pi0 != 0 or all(
+        q == 0 for q in qvals
+    )  # if pi0 is 0, all q-values should be 0
+    assert pi0 != 1 or all(
+        q == 1 for q in qvals
+    )  # if pi0 is 1, all q-values should be 1
+
+    # Assert we get multiple q-values for at least some peptides
+    assert conf[1][multifile_real_psms.peptide_column].nunique() < len(conf[1])
 
     # TODO: other assertions

@@ -34,14 +34,14 @@ def test_properties(basic_crux_spark_df):
 
     assert list(psms.spectra.columns) == ["file", "scan"]
     assert psms.score_columns == ["combined p-value", "x"]
-    assert psms.peptides.columns[0] == "sequence"
-    assert psms.proteins.columns[0] == "protein id"
+    assert psms.peptide_column == "sequence"
+    assert psms.protein_column == "protein id"
     assert psms.protein_delim == ","
     pd.testing.assert_frame_equal(
         psms.scores.toPandas(),
         basic_crux_spark_df.toPandas().loc[:, ["combined p-value", "x"]],
     )
     pd.testing.assert_frame_equal(
-        psms.targets.toPandas(),
+        psms.data.select(psms.targets).toPandas(),
         basic_crux_spark_df.toPandas().loc[:, ["target"]],
     )
