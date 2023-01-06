@@ -161,7 +161,8 @@ def _assign_confidence(
             len(qvals) == tgt.sum()
         ), f"Got unexpected number of q-values: {len(qvals)} (expected: {tgt.sum()})"
 
-        # Zip together target PSM info with q-value array (which must be reversed to match ordering)
+        # Zip together target PSM info with q-value array. The returned q-values are
+        # sorted from worst to best, so they must be reversed to match the frame.
         result_df = score_tgt_df[tgt].reset_index()
         result_df["q-value"] = pd.Series(qvals[::-1])
 
