@@ -1,7 +1,38 @@
-"""TODO: describe `confidence`"""
+"""
+`confidence` contains the entry point for assigning confidence to dataset:
+
+Example usage:
+```python
+>>> from cortado import PsmDataset, assign_confidence
+>>> import pandas as pd
+>>> import pyspark
+>>> spark = pyspark.sql.SparkSession.builder.getOrCreate()
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+23/01/06 11:55:18 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+>>> dset = PsmDataset(spark.createDataFrame(pd.DataFrame([{'spec': i, 'score': s, 'pep': i, 'tgt': t, 'prot':''} for (i, (s, t)) in enumerate([(s,True) for s in randn(16)]+[(s,False) for s in randn(16)-1])])), 'tgt', ['spec'], ['score'], 'pep', 'prot', ';')
+>>> res = assign_confidence(dset, "score", desc=False)
+>>> type(res)
+<class 'tuple'>
+>>> f'pi0={100*res[0]:.2f}%'
+'pi0=35.51%'
+>>> res[1]
+    index     score   tgt  pep  spec   q-value
+0       0  1.719589  True    3     3  0.000000
+1       1  1.519995  True    2     2  0.000000
+2       2  0.943046  True   10    10  0.000000
+3       3  0.929505  True    4     4  0.000000
+..    ...       ...   ...  ...   ...       ...
+12     17 -0.569312  True   12    12  0.190144
+13     26 -1.416906  True   15    15  0.413993
+14     29 -2.094603  True    6     6  0.480838
+15     31 -2.739677  True   11    11  0.513285
+
+[16 rows x 6 columns]
+```
+"""
 import logging
 
-import numpy as np
 import pandas as pd
 import pyspark.sql
 
@@ -14,8 +45,8 @@ LOGGER = logging.getLogger(__name__)
 
 def assign_confidence(
     psms,
-    score_column=None,
-    desc=None,
+    score_column,
+    desc,
     method="mixmax",
     pep_fdr_type="peptide-only",
     backend="crema",
@@ -26,16 +57,10 @@ def assign_confidence(
     ----------
     psms : PsmDataset or list of PsmDataset objects
         The collections of PSMs
-    score_column : str, optional
-        The score by which to rank the PSMs for confidence estimation. If
-        :code:`None`, the score that yields the most PSMs at the specified
-        false discovery rate threshold (`eval_fdr`), will be used.
-    desc : bool, optional
+    score_column : str
+        The score by which to rank the PSMs for confidence estimation.
+    desc : bool
         True if higher scores better, False if lower scores are better.
-        If None, crema will try both and use the
-        choice that yields the most PSMs at the specified false discovery
-        rate threshold (`eval_fdr`). If `score_column` is :code:`None`,
-        this parameter is ignored.
     method : {"mixmax","tdc"}, optional
         The method to use when calculating the confidence estimates.
     pep_fdr_type : {"psm-only","peptide-only",psm-peptide"}, optional
