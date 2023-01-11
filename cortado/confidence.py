@@ -11,8 +11,8 @@ Example usage:
 >>> res = assign_confidence(dset, "score", desc=False)
 >>> type(res)
 <class 'tuple'>
->>> f'pi0={100*res[0]:.2f}%'
-'pi0=35.51%'
+>>> print(f'pi0={100*res[0]:.2f}%')
+pi0=35.51%
 >>> res[1]
     index     score   tgt  pep  spec   q-value
 0       0  1.719589  True    3     3  0.000000

@@ -4,7 +4,19 @@
 false discovery rates (FDR) in extreme-scale mass spectrometry proteomics
 experiments. cortado is focused on gathering and reducing datasets to enable
 applying efficient implementations to estimate FDR, such as those found in
-[crema](https://github.com)
+[crema](https://github.com). An additional focus is supporting peptide-centric
+searching through the "mixture-maximum" (MixMax) approach, which also supports
+spectrum-centric searches.
+
+cortado is designed to be easy-to-use and flexible. Currently the following modes
+are supported:
+- Global PSM FDR
+- Global peptide FDR
+- MixMax _q_-value estimation
+
+Backend calculations are provided by `crema`, which limits PSM-level FDR to
+roughly 1 million PSMs (depending the Spark driver node's resources), but other
+backend implementations are in progress.
 
 ## Installation  
 
@@ -22,12 +34,23 @@ Example usage:
 >>> import pandas as pd
 >>> import pyspark
 >>> spark = pyspark.sql.SparkSession.builder.getOrCreate()
->>> dset = PsmDataset(spark.createDataFrame(pd.DataFrame([{'spec': i, 'score': s, 'pep': i, 'tgt': t, 'prot':''} for (i, (s, t)) in enumerate([(s,True) for s in randn(16)]+[(s,False) for s in randn(16)-1])])), 'tgt', ['spec'], ['score'], 'pep', 'prot', ';')
+>>> dset = PsmDataset(
+        spark.createDataFrame(pd.DataFrame([
+            {'spec': i, 'score': s, 'pep': i, 'tgt': t, 'prot':''}
+            for (i, (s, t)) in enumerate([(s,True) for s in randn(16)]+[(s,False) for s in randn(16)-1])
+        ])),
+        target_column='tgt',
+        spectrum_columns=['spec'],
+        score_columns=['score'],
+        peptide_column='pep',
+        protein_column='prot',
+        protein_delim=';'
+    )
 >>> res = assign_confidence(dset, "score", desc=False)
 >>> type(res)
 <class 'tuple'>
->>> f'pi0={100*res[0]:.2f}%'
-'pi0=35.51%'
+>>> print(f'pi0={100*res[0]:.2f}%')
+pi0=35.51%
 >>> res[1]
     index     score   tgt  pep  spec   q-value
 0       0  1.719589  True    3     3  0.000000
