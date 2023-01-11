@@ -2,14 +2,11 @@
 `confidence` contains the entry point for assigning confidence to dataset:
 
 Example usage:
-```python
+```pycon
 >>> from cortado import PsmDataset, assign_confidence
 >>> import pandas as pd
 >>> import pyspark
 >>> spark = pyspark.sql.SparkSession.builder.getOrCreate()
-Setting default log level to "WARN".
-To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
-23/01/06 11:55:18 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
 >>> dset = PsmDataset(spark.createDataFrame(pd.DataFrame([{'spec': i, 'score': s, 'pep': i, 'tgt': t, 'prot':''} for (i, (s, t)) in enumerate([(s,True) for s in randn(16)]+[(s,False) for s in randn(16)-1])])), 'tgt', ['spec'], ['score'], 'pep', 'prot', ';')
 >>> res = assign_confidence(dset, "score", desc=False)
 >>> type(res)
