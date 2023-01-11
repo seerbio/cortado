@@ -1,4 +1,13 @@
-"""Initialize the cortado package."""
+"""
+cortado: Confidence estimation for extreme-scale proteomics experiments
+
+Exports:
+
+- `PsmDataset`
+- `assign_confidence`
+"""
+
+# Initialize the cortado package.
 try:
     from importlib.metadata import version, PackageNotFoundError
 
