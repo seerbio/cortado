@@ -3,7 +3,8 @@
 
 Example usage:
 ```pycon
->>> from cortado import PsmDataset, assign_confidence
+>>> from cortado import assign_confidence
+>>> from wheely.mammoth import PsmDataset
 >>> import pandas as pd
 >>> import pyspark
 >>> spark = pyspark.sql.SparkSession.builder.getOrCreate()
@@ -33,9 +34,9 @@ import logging
 import pandas as pd
 import pyspark.sql
 
-from cortado import PsmDataset
 from crema.qvalues import mixmax
 from crema.utils import listify
+from wheely.mammoth import PsmDataset
 
 LOGGER = logging.getLogger(__name__)
 
