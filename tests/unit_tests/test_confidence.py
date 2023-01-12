@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cortado import PsmDataset, assign_confidence
+from cortado import assign_confidence
+from wheely.mammoth import PsmDataset
 
 
 _logger = logging.getLogger(__name__)

@@ -3,7 +3,6 @@ cortado: Confidence estimation for extreme-scale proteomics experiments
 
 Exports:
 
-- `PsmDataset`
 - `assign_confidence`
 """
 
@@ -25,5 +24,4 @@ except ImportError:
         pass
 
 # Here is where we can export public functions and classes.
-from cortado.dataset import PsmDataset
 from cortado.confidence import assign_confidence

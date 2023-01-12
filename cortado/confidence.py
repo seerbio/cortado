@@ -3,29 +3,27 @@
 
 Example usage:
 ```pycon
->>> from cortado import PsmDataset, assign_confidence
->>> import pandas as pd
->>> import pyspark
->>> spark = pyspark.sql.SparkSession.builder.getOrCreate()
->>> dset = PsmDataset(spark.createDataFrame(pd.DataFrame([{'spec': i, 'score': s, 'pep': i, 'tgt': t, 'prot':''} for (i, (s, t)) in enumerate([(s,True) for s in randn(16)]+[(s,False) for s in randn(16)-1])])), 'tgt', ['spec'], ['score'], 'pep', 'prot', ';')
->>> res = assign_confidence(dset, "score", desc=False)
->>> type(res)
-<class 'tuple'>
->>> print(f'pi0={100*res[0]:.2f}%')
-pi0=35.51%
->>> res[1]
-    index     score   tgt  pep  spec   q-value
-0       0  1.719589  True    3     3  0.000000
-1       1  1.519995  True    2     2  0.000000
-2       2  0.943046  True   10    10  0.000000
-3       3  0.929505  True    4     4  0.000000
-..    ...       ...   ...  ...   ...       ...
-12     17 -0.569312  True   12    12  0.190144
-13     26 -1.416906  True   15    15  0.413993
-14     29 -2.094603  True    6     6  0.480838
-15     31 -2.739677  True   11    11  0.513285
+>>> from cortado import assign_confidence
+>>> from wheely.mammoth.parsers import read_encyclopedia_features
+>>> ds = read_encyclopedia_features("data/*.features.txt")
+>>> pi0, qvals = assign_confidence(ds, "primary", desc=False)
+>>> print(f"pi0={100*pi0:.2f}%")
+pi0=36.74%
+>>> qvals[["primary", "sequence", "q-value"]]
+       primary                                           sequence   q-value
+0    43.783160                             -.LSLEGDHSTPPSAYGSVK.-  0.000000
+1    41.212322                           -.NGPLEVAGAAVSAGHGLPAK.-  0.000000
+2    36.081665                               -.IMDPNIVGSEHYDVAR.-  0.000000
+3    34.730186                  -.TTHYTPLAC[+57.0214635]GSNPLKR.-  0.000000
+4    34.666630                             -.SGPKPFSAPKPQTSPSPK.-  0.000000
+..         ...                                                ...       ...
+827   8.150498                                     -.FGVEQDRMDK.-  0.414025
+828   8.065474                                     -.QYYYSADGSR.-  0.416572
+829   8.028464                                     -.APHDFQFVQK.-  0.416572
+830   7.946067                                     -.KLYEDAQMAR.-  0.417337
+831   7.632076  -.LTC[+57.0214635]PC[+57.0214635]C[+57.0214635...  0.420368
 
-[16 rows x 6 columns]
+[832 rows x 3 columns]
 ```
 """
 import logging
@@ -33,9 +31,9 @@ import logging
 import pandas as pd
 import pyspark.sql
 
-from cortado import PsmDataset
 from crema.qvalues import mixmax
 from crema.utils import listify
+from wheely.mammoth import PsmDataset
 
 LOGGER = logging.getLogger(__name__)
 

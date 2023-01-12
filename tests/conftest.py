@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from pyspark.sql import SparkSession
 
-from cortado import PsmDataset
+from wheely.mammoth import PsmDataset
 
 
 def quiet_py4j():
