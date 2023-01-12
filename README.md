@@ -28,14 +28,17 @@ pip3 install git+https://github.com/seerbio/cortado.git@main
 
 ## Basic Usage  
 
-Using `cortado` requires that you collect a dataset of PSMs, which can easily
-be accomplished with the `wheely-mammoth` library:
+Using `cortado` requires that you collect a dataset of PSMs, which can easily be
+accomplished with the
+[`wheely-mammoth` library](https://github.com/seerbio/wheely-mammoth):
+
 ```pycon
 >>> from wheely.mammoth.parsers import read_encyclopedia_features
 >>> ds = read_encyclopedia_features("data/*.features.txt")
 ```
 
 You can then compute _q_-values using the `assign_confidence` function:
+
 ```pycon
 >>> from cortado import assign_confidence
 >>> pi0, qvals = assign_confidence(ds, "primary", desc=False)
