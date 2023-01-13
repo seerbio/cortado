@@ -23,14 +23,15 @@ backend implementations are in progress.
 cortado requires Python 3.8+ and can be installed with pip:  
 
 ```shell
-pip3 install git+https://github.com/seerbio/cortado.git@main
+pip install cortado-ms
 ```
 
 ## Basic Usage  
 
 Using `cortado` requires that you collect a dataset of PSMs, which can easily be
 accomplished with the
-[`wheely-mammoth` library](https://github.com/seerbio/wheely-mammoth):
+[`wheely-mammoth` library](https://github.com/seerbio/wheely-mammoth), which is
+installed when you install `cortado-ms`:
 
 ```pycon
 >>> from wheely.mammoth.parsers import read_encyclopedia_features
