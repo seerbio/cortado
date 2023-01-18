@@ -1,0 +1,78 @@
+"""
+`cortado.backends.crema`: estimate FDR by collecting results on a single node and running `crema`
+"""
+import logging as _logging
+
+import pandas as _pd
+from pyspark.sql.functions import col as _col
+
+from crema.qvalues import mixmax as _mixmax
+from wheely.mammoth import PsmDataset as _PsmDataset
+
+_logger = _logging.getLogger(__name__)
+
+
+def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
+    method = kwargs.pop("method", "mixmax")
+
+    assert (
+        not kwargs.keys()
+    ), f"Got unexpected keyword argument(s): {list(kwargs.keys())}"
+
+    if method != "mixmax":
+        raise NotImplementedError(
+            f'Unsupported method: {method}. Only the "mixmax" method is supported!'
+        )
+
+    data = dataset.data
+
+    rows = data.count()
+    if rows > 1000000:
+        _logger.warning(
+            "Attempting to process %d rows with `crema`; this is not recommended!",
+            rows,
+        )
+    tgt_column = dataset.target_column
+
+    # Frame of sorted (score, target) pairs.
+    # qvalues.py::mixmax expected combined_sorted scores
+    # to be sorted from best to worst, but requires descending
+    # scores to be transformed; it's easiest to do that here.
+    score_tgt = data.select(
+        [
+            score_column
+            if not desc
+            else (-_col(score_column)).alias(score_column),
+            tgt_column,
+            dataset.peptide_column,
+        ]
+        + dataset.spectrum_columns
+    ).sort(score_column, ascending=False)
+
+    # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
+    score_tgt_df = score_tgt.toPandas()
+
+    # Build transformed arrays that will be passed to the backend
+
+    score = score_tgt_df[score_column].to_numpy()
+    tgt = score_tgt_df[tgt_column]
+
+    # qvalues.py::calculate_mixmax_qval expects target scores
+    # and decoy scores to be sorted from worst to best
+    tgt_scores = score_tgt_df[tgt][score_column].to_numpy()[::-1]
+    dec_scores = score_tgt_df[~tgt][score_column].to_numpy()[::-1]
+
+    pi0, qvals = _mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
+
+    assert (
+        len(qvals) == tgt.sum()
+    ), f"Got unexpected number of q-values: {len(qvals)} (expected: {tgt.sum()})"
+
+    # Zip together target PSM info with q-value array. The returned q-values are
+    # sorted from worst to best, so they must be reversed to match the frame.
+    result_df = score_tgt_df[tgt].reset_index()
+    result_df["q-value"] = _pd.Series(qvals[::-1])
+
+    assert "q-value" in result_df.columns
+
+    return (pi0, result_df)

@@ -28,12 +28,12 @@ pi0=36.74%
 """
 import logging
 
-import pandas as pd
 import pyspark.sql
 
-from crema.qvalues import mixmax
 from crema.utils import listify
 from wheely.mammoth import PsmDataset
+
+from .backends import get_backend as _get_backend
 
 LOGGER = logging.getLogger(__name__)
 
@@ -42,9 +42,9 @@ def assign_confidence(
     psms,
     score_column,
     desc,
-    method="mixmax",
     pep_fdr_type="peptide-only",
     backend="crema",
+    **backend_kwargs,
 ):
     """Assign confidence estimates to one or more collections of peptide-spectrum matches.
 
@@ -54,19 +54,20 @@ def assign_confidence(
         The collections of PSMs
     score_column : str
         The score by which to rank the PSMs for confidence estimation.
-    desc : bool
-        True if higher scores better, False if lower scores are better.
-    method : {"mixmax","tdc"}, optional
-        The method to use when calculating the confidence estimates.
+    desc: bool
+        False if higher scores are better, True if lower scores are better.
     pep_fdr_type : {"psm-only","peptide-only",psm-peptide"}, optional
         The method to use when calculating peptide level confidence estimates.
     backend : {"crema"}, optional
-        The underlying implementation
+        The underlying implementation, either a function taking `(psm_dataset, score_column, desc)`
+        parameters, or a named implementation (see `cortado.backends.registry`). All extra keyword
+        arguments to this method will be passed to the backend function.
 
     Returns
     -------
     Confidence object or List of Confidence objects
-        The confidence estimates for each PsmDataset.
+        The confidence estimates for each PsmDataset. Note the result type is currently determined
+        by the backend implementation!
     """
     psms = listify(psms)
     confs = []
@@ -75,9 +76,9 @@ def assign_confidence(
             dset,
             score_column=score_column,
             desc=desc,
-            method=method,
             pep_fdr_type=pep_fdr_type,
             backend=backend,
+            **backend_kwargs,
         )
         confs.append(conf)
 
@@ -91,19 +92,14 @@ def _assign_confidence(
     dset: PsmDataset,
     score_column,
     desc,
-    method,
     pep_fdr_type,
     backend,
+    **backend_kwargs,
 ):
     """
     Compute confidence estimates for a single dataset by querying appropriate data,
     then invoking the backend implementation.
     """
-    if method != "mixmax":
-        raise NotImplementedError(
-            f'Unsupported method: {method}. Only the "mixmax" method is supported!'
-        )
-
     if desc is None:
         raise ValueError("`desc` must be specified!")
     desc = bool(desc)
@@ -111,8 +107,8 @@ def _assign_confidence(
     data = None
 
     if pep_fdr_type == "psm-only":
-        # No filtering performed; this will only work for smaller datasets!
-        data = dset.data
+        # No filtering performed; this will only work for small datasets (for some backends)!
+        data = dset
     elif pep_fdr_type == "peptide-only":
         # Compute best scoring PSM for each peptide
 
@@ -124,7 +120,7 @@ def _assign_confidence(
             .orderBy(scores if desc else scores.desc())
         )
 
-        data = (
+        data = dset.with_data(
             dset.data.select(
                 "*",
                 # Note: we use row_number() instead of rank() to (arbitrarily) resolve ties
@@ -140,60 +136,9 @@ def _assign_confidence(
 
     assert data is not None
 
-    if backend == "crema":
-        rows = data.count()
-        if rows > 1000000:
-            LOGGER.warning(
-                "Attempting to process %d rows with `crema`; this is not recommended!",
-                rows,
-            )
-        tgt_column = dset.target_column
+    if not hasattr(backend, "__call__"):
+        backend = _get_backend(backend)
 
-        # Frame of sorted (score, target) pairs.
-        # qvalues.py::mixmax expected combined_sorted scores
-        # to be sorted from best to worst, but requires descending
-        # scores to be transformed; it's easiest to do that here.
-        score_tgt = data.select(
-            [
-                score_column
-                if not desc
-                else (-pyspark.sql.functions.col(score_column)).alias(
-                    score_column
-                ),
-                tgt_column,
-                dset.peptide_column,
-            ]
-            + dset.spectrum_columns
-        ).sort(score_column, ascending=False)
-
-        # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
-        score_tgt_df = score_tgt.toPandas()
-
-        # Build transformed arrays that will be passed to the backend
-
-        score = score_tgt_df[score_column].to_numpy()
-        tgt = score_tgt_df[tgt_column]
-
-        # qvalues.py::calculate_mixmax_qval expects target scores
-        # and decoy scores to be sorted from worst to best
-        tgt_scores = score_tgt_df[tgt][score_column].to_numpy()[::-1]
-        dec_scores = score_tgt_df[~tgt][score_column].to_numpy()[::-1]
-
-        pi0, qvals = mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
-
-        assert (
-            len(qvals) == tgt.sum()
-        ), f"Got unexpected number of q-values: {len(qvals)} (expected: {tgt.sum()})"
-
-        # Zip together target PSM info with q-value array. The returned q-values are
-        # sorted from worst to best, so they must be reversed to match the frame.
-        result_df = score_tgt_df[tgt].reset_index()
-        result_df["q-value"] = pd.Series(qvals[::-1])
-
-        assert "q-value" in result_df.columns
-
-        return (pi0, result_df)
-
-    raise NotImplementedError(
-        f'Unsupported backend: {backend}. Only the "crema" backend is supported!'
+    return backend(
+        data, score_column=score_column, desc=desc, **backend_kwargs
     )
