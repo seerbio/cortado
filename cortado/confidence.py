@@ -42,9 +42,9 @@ def assign_confidence(
     psms,
     score_column,
     desc,
-    method="mixmax",
     pep_fdr_type="peptide-only",
     backend="crema",
+    **backend_kwargs,
 ):
     """Assign confidence estimates to one or more collections of peptide-spectrum matches.
 
@@ -75,9 +75,9 @@ def assign_confidence(
             dset,
             score_column=score_column,
             desc=desc,
-            method=method,
             pep_fdr_type=pep_fdr_type,
             backend=backend,
+            **backend_kwargs,
         )
         confs.append(conf)
 
@@ -138,4 +138,6 @@ def _assign_confidence(
     if not hasattr(backend, "__call__"):
         backend = _get_backend(backend)
 
-    return backend(data, score_column=score_column, desc=desc)
+    return backend(
+        data, score_column=score_column, desc=desc, **backend_kwargs
+    )
