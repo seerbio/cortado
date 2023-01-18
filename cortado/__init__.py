@@ -24,4 +24,4 @@ except ImportError:
         pass
 
 # Here is where we can export public functions and classes.
-from cortado.confidence import assign_confidence
+from .confidence import assign_confidence
