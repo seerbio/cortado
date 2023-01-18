@@ -54,19 +54,20 @@ def assign_confidence(
         The collections of PSMs
     score_column : str
         The score by which to rank the PSMs for confidence estimation.
-    desc : bool
-        True if higher scores better, False if lower scores are better.
-    method : {"mixmax","tdc"}, optional
-        The method to use when calculating the confidence estimates.
+    desc: bool
+        False if higher scores are better, True if lower scores are better.
     pep_fdr_type : {"psm-only","peptide-only",psm-peptide"}, optional
         The method to use when calculating peptide level confidence estimates.
     backend : {"crema"}, optional
-        The underlying implementation
+        The underlying implementation, either a function taking `(psm_dataset, score_column, desc)`
+        parameters, or a named implementation (see `cortado.backends.registry`). All extra keyword
+        arguments to this method will be passed to the backend function.
 
     Returns
     -------
     Confidence object or List of Confidence objects
-        The confidence estimates for each PsmDataset.
+        The confidence estimates for each PsmDataset. Note the result type is currently determined
+        by the backend implementation!
     """
     psms = listify(psms)
     confs = []
