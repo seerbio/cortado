@@ -114,7 +114,7 @@ def _assign_confidence(
         scores = getattr(dset.data, score_column)
 
         window = (
-            pyspark.sql.Window.partitionBy(dset.data.peptides)
+            pyspark.sql.Window.partitionBy(dset.peptides)
             # best first; we will take rank 1
             .orderBy(scores if desc else scores.desc())
         )
