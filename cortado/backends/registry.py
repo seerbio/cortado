@@ -4,12 +4,12 @@
 
 import logging as _logging
 
-from .crema import CremaBackend as _CremaBackend
+from .crema import run_crema as _run_crema
 
 _logger = _logging.getLogger(__name__)
 
 _backends = {
-    "crema": _CremaBackend(),
+    "crema": _run_crema,
 }
 
 
