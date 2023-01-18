@@ -26,4 +26,9 @@ def register_backend(name, backend):
 
 def get_backend(name):
     """Fetch a backend with the given name."""
-    return _backends[name]
+    try:
+        return _backends[name]
+    except KeyError as e:
+        raise KeyError(
+            f"No such backend {name}. Only {str(set(_backends.keys()))} are supported"
+        ) from e
