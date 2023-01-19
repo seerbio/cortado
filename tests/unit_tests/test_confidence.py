@@ -310,8 +310,14 @@ def test_confidence_psm_only_multifile_real(
     # TODO: other assertions
 
 
-def test_confidence_ascending(backend, asc_psms: PsmDataset):
+def test_confidence_ascending(caplog, backend, asc_psms: PsmDataset):
     """Test that we can compute confidence at the PSM level"""
+
+    # TODO: remove logging config from this single test case
+    caplog.set_level("DEBUG")
+    caplog.set_level("INFO", logger="py4j.clientserver:clientserver.py")
+    caplog.set_level("INFO", logger="numba.core.ssa:ssa.py")
+
     conf = assign_confidence(
         asc_psms,
         score_column="score",
