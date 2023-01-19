@@ -3,9 +3,12 @@ These tests verify the confidence implementations function as expected
 """
 import logging
 
+import pytest
+
 import pandas as pd
 import pyspark.sql.functions
 
+import cortado.backends
 from cortado import assign_confidence
 from wheely.mammoth import PsmDataset, ConfidenceDataset
 
@@ -50,15 +53,24 @@ def test_custom_backend(simple_psms: PsmDataset):
     assert all(q == 0.5 for q in qvals), qvals
 
 
-def test_confidence(simple_psms: PsmDataset):
+######
+# Tests below use the `backend` fixture to run once for each backend in the registry
+######
+
+
+@pytest.fixture(params=cortado.backends.registry._backends.keys())
+def backend(request):
+    return request.param
+
+
+def test_confidence(backend, simple_psms: PsmDataset):
     """Test that we can compute confidence at the PSM level"""
     conf = assign_confidence(
         simple_psms,
         score_column="x",
         desc=False,
         pep_fdr_type="psm-only",  # no filtering/competition
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -81,15 +93,14 @@ def test_confidence(simple_psms: PsmDataset):
     # TODO: other assertions
 
 
-def test_confidence_peptide_only(multifile_psms: PsmDataset):
+def test_confidence_peptide_only(backend, multifile_psms: PsmDataset):
     """Test that we can compute confidence at the peptide level"""
     conf = assign_confidence(
         multifile_psms,
         score_column="x",
         desc=False,
         pep_fdr_type="peptide-only",
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -116,15 +127,14 @@ def test_confidence_peptide_only(multifile_psms: PsmDataset):
     # TODO: other assertions
 
 
-def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
+def test_confidence_psm_only_multifile(backend, multifile_psms: PsmDataset):
     """Test that we can compute confidence at the PSM level across multiple files"""
     conf = assign_confidence(
         multifile_psms,
         score_column="x",
         desc=False,
         pep_fdr_type="psm-only",
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -151,7 +161,7 @@ def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
     # TODO: other assertions
 
 
-def test_confidence_real(real_spark_df):
+def test_confidence_real(backend, real_spark_df):
     """Test that we can compute confidence on a more real-world dataset"""
     dataset = PsmDataset(
         real_spark_df,
@@ -168,8 +178,7 @@ def test_confidence_real(real_spark_df):
         score_column="primary",
         desc=False,
         pep_fdr_type="psm-only",  # no filtering/competition
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -192,7 +201,7 @@ def test_confidence_real(real_spark_df):
     # TODO: other assertions
 
 
-def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
+def test_confidence_peptide_only_real(backend, real_spark_df: PsmDataset):
     """Test that we can compute confidence at the peptide level"""
     dset = PsmDataset(
         real_spark_df,
@@ -209,8 +218,7 @@ def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
         score_column="primary",
         desc=False,
         pep_fdr_type="peptide-only",
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -238,6 +246,7 @@ def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
 
 
 def test_confidence_peptide_only_multifile_real(
+    backend,
     multifile_real_psms: PsmDataset,
 ):
     """Test that we can compute confidence at the PSM level across multiple files"""
@@ -246,8 +255,7 @@ def test_confidence_peptide_only_multifile_real(
         score_column="primary",
         desc=False,
         pep_fdr_type="peptide-only",
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -285,15 +293,16 @@ def test_confidence_peptide_only_multifile_real(
     # TODO: other assertions
 
 
-def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
+def test_confidence_psm_only_multifile_real(
+    backend, multifile_real_psms: PsmDataset
+):
     """Test that we can compute confidence at the PSM level across multiple files"""
     conf = assign_confidence(
         multifile_real_psms,
         score_column="primary",
         desc=False,
         pep_fdr_type="psm-only",
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -320,15 +329,14 @@ def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
     # TODO: other assertions
 
 
-def test_confidence_ascending(asc_psms: PsmDataset):
+def test_confidence_ascending(backend, asc_psms: PsmDataset):
     """Test that we can compute confidence at the PSM level"""
     conf = assign_confidence(
         asc_psms,
         score_column="score",
         desc=False,
         pep_fdr_type="psm-only",  # no filtering/competition
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
@@ -346,15 +354,14 @@ def test_confidence_ascending(asc_psms: PsmDataset):
     # TODO: other assertions
 
 
-def test_confidence_descending(desc_psms: PsmDataset):
+def test_confidence_descending(backend, desc_psms: PsmDataset):
     """Test that we can compute confidence at the PSM level"""
     conf = assign_confidence(
         desc_psms,
         score_column="score",
         desc=True,
         pep_fdr_type="psm-only",  # no filtering/competition
-        method="mixmax",
-        backend="crema",
+        backend=backend,
     )
 
     assert conf is not None
