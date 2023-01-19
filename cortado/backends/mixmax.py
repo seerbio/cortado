@@ -43,8 +43,8 @@ def estimate_pi0(
     """
     Estimate the value of pi0 for the provided dataset, using the given score and direction.
     """
-    _logger.warning("TODO: estimate pi0! Using pi0=1.0 for now")
-    return 1.0
+    _logger.warning("TODO: estimate pi0! Using pi0=0.99 for now")
+    return 0.99
 
 
 def compute_mixmax_fdr(
@@ -61,6 +61,8 @@ def compute_mixmax_fdr(
     column `fdr` containing the raw ("instantaneous") FDR for each row; this must be converted
     to a _q_-value by the convex hull method; see `cortado.utils.fdr_to_qvalue`.
     """
+
+    assert 0 <= pi0 < 1, f"pi_0 out of range: {pi0}"
 
     score_column = (
         score_column
@@ -103,6 +105,15 @@ def compute_mixmax_fdr(
     # n_w_ge_w: for each row count the number of target scores (w) that exceed or tie it
     n_w_ge_w: _Col = n_w.over(ge_w).alias("n_w_ge_w")
 
+    # Step 2: Use the histograms to compute a key value underlying the calculation.
+    # This takes some attention as it's not immediately clear how to vectorize the nested loops.
+    # For now, apply to all rows, not only targets.
+
+    est_pct_lt_z: _Col = (
+        (n_w_le_z - _fns.lit(pi0) * n_z_le_z)
+        / (_fns.lit(1.0 - pi0) * n_z_le_z)
+    ).alias("est_pct_lt_z")
+
     # DEBUG: print data
     with _pd.option_context("display.max_columns", None):
         msg = str(
@@ -116,6 +127,7 @@ def compute_mixmax_fdr(
                     n_z_le_z,
                     n_z_ge_w,
                     n_w_ge_w,
+                    est_pct_lt_z,
                 ]
             ).toPandas()
         )
