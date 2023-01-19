@@ -5,11 +5,12 @@ be capable of scaling to large datasets, including PSM-level FDR at scale.
 """
 
 import logging as _logging
+from typing import Union as _Union
 
 import pandas as _pd
 
-from pyspark.sql import Column as _PsCol
-from pyspark.sql import Window as _PsWindow
+from pyspark.sql import Column as _Col
+from pyspark.sql import Window as _Window, WindowSpec as _WindowSpec
 from pyspark.sql import functions as _fns
 
 from wheely.mammoth import PsmDataset as _PsmDataset
@@ -19,7 +20,9 @@ from ..utils import fdr_to_qvalue as _fdr_to_qvalue
 _logger = _logging.getLogger(__name__)
 
 
-def run_mixmax(dataset: _PsmDataset, score_column: str, desc: bool = False):
+def run_mixmax(
+    dataset: _PsmDataset, score_column: _Union[str, _Col], desc: bool = False
+):
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
     direction.
@@ -34,7 +37,9 @@ def run_mixmax(dataset: _PsmDataset, score_column: str, desc: bool = False):
     )
 
 
-def estimate_pi0(dataset: _PsmDataset, score_column: str, desc: bool = False):
+def estimate_pi0(
+    dataset: _PsmDataset, score_column: _Union[str, _Col], desc: bool = False
+):
     """
     Estimate the value of pi0 for the provided dataset, using the given score and direction.
     """
@@ -43,7 +48,10 @@ def estimate_pi0(dataset: _PsmDataset, score_column: str, desc: bool = False):
 
 
 def compute_mixmax_fdr(
-    dataset: _PsmDataset, score_column: str, desc: bool, pi0: float
+    dataset: _PsmDataset,
+    score_column: _Union[str, _Col],
+    desc: bool,
+    pi0: float,
 ):
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
@@ -53,6 +61,15 @@ def compute_mixmax_fdr(
     column `fdr` containing the raw ("instantaneous") FDR for each row; this must be converted
     to a _q_-value by the convex hull method; see `cortado.utils.fdr_to_qvalue`.
     """
+
+    score_column = (
+        score_column
+        if isinstance(score_column, _Col)
+        else _fns.col(score_column)
+    )
+
+    # Sort best to worst
+    score_order: _Col = score_column if desc else score_column.desc()
 
     # For now, we begin by following the pseudocode laid out in Keich, Noble, et al (2015)
     # even though this implementation may not be optimized for distributed computing.
@@ -64,61 +81,27 @@ def compute_mixmax_fdr(
 
     # Step 1: Compute histograms using window functions
 
-    # N_w_le_z: for each row count the number of target scores (w) worse than or tying it
-    N_w_le_z: _PsCol = (
-        _fns.sum(dataset.targets.astype("int"))
-        .over(
-            # Sort best to worst
-            _PsWindow.orderBy(
-                _fns.col(score_column)
-                if desc
-                else _fns.col(score_column).desc()
-            ).rowsBetween(_PsWindow.currentRow, _PsWindow.unboundedFollowing)
-        )
-        .alias("N_w_le_z")
+    n_w: _Col = _fns.sum(dataset.targets.astype("int"))
+    n_z: _Col = _fns.sum((~dataset.targets).astype("int"))
+
+    le_z: _WindowSpec = _Window.orderBy(score_order).rowsBetween(
+        _Window.currentRow, _Window.unboundedFollowing
     )
+    ge_w: _WindowSpec = _Window.orderBy(score_order).rowsBetween(
+        _Window.unboundedPreceding, _Window.currentRow
+    )
+
+    # N_w_le_z: for each row count the number of target scores (w) worse than or tying it
+    N_w_le_z: _Col = n_w.over(le_z).alias("N_w_le_z")
 
     # N_z_le_z: for each row count the number of decoy scores (z) worse than or tying it
-    N_z_le_z: _PsCol = (
-        _fns.sum((~dataset.targets).astype("int"))
-        .over(
-            # Sort best to worst
-            _PsWindow.orderBy(
-                _fns.col(score_column)
-                if desc
-                else _fns.col(score_column).desc()
-            ).rowsBetween(_PsWindow.currentRow, _PsWindow.unboundedFollowing)
-        )
-        .alias("N_z_le_z")
-    )
+    N_z_le_z: _Col = n_z.over(le_z).alias("N_z_le_z")
 
     # N_z_ge_w: for each row count the number of decoy scores (z) that exceed or tie it
-    N_z_ge_w: _PsCol = (
-        _fns.sum((~dataset.targets).astype("int"))
-        .over(
-            # Sort best to worst
-            _PsWindow.orderBy(
-                _fns.col(score_column)
-                if desc
-                else _fns.col(score_column).desc()
-            ).rowsBetween(_PsWindow.unboundedPreceding, _PsWindow.currentRow)
-        )
-        .alias("N_z_ge_w")
-    )
+    N_z_ge_w: _Col = n_z.over(ge_w).alias("N_z_ge_w")
 
     # N_w_ge_w: for each row count the number of target scores (w) that exceed or tie it
-    N_w_ge_w: _PsCol = (
-        _fns.sum(dataset.targets.astype("int"))
-        .over(
-            # Sort best to worst
-            _PsWindow.orderBy(
-                _fns.col(score_column)
-                if desc
-                else _fns.col(score_column).desc()
-            ).rowsBetween(_PsWindow.unboundedPreceding, _PsWindow.currentRow)
-        )
-        .alias("N_w_ge_w")
-    )
+    N_w_ge_w: _Col = n_w.over(ge_w).alias("N_w_ge_w")
 
     # DEBUG: print data
     with _pd.option_context("display.max_columns", None):
