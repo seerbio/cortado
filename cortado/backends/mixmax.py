@@ -91,17 +91,17 @@ def compute_mixmax_fdr(
         _Window.unboundedPreceding, _Window.currentRow
     )
 
-    # N_w_le_z: for each row count the number of target scores (w) worse than or tying it
-    N_w_le_z: _Col = n_w.over(le_z).alias("N_w_le_z")
+    # n_w_le_z: for each row count the number of target scores (w) worse than or tying it
+    n_w_le_z: _Col = n_w.over(le_z).alias("n_w_le_z")
 
-    # N_z_le_z: for each row count the number of decoy scores (z) worse than or tying it
-    N_z_le_z: _Col = n_z.over(le_z).alias("N_z_le_z")
+    # n_z_le_z: for each row count the number of decoy scores (z) worse than or tying it
+    n_z_le_z: _Col = n_z.over(le_z).alias("n_z_le_z")
 
-    # N_z_ge_w: for each row count the number of decoy scores (z) that exceed or tie it
-    N_z_ge_w: _Col = n_z.over(ge_w).alias("N_z_ge_w")
+    # n_z_ge_w: for each row count the number of decoy scores (z) that exceed or tie it
+    n_z_ge_w: _Col = n_z.over(ge_w).alias("n_z_ge_w")
 
-    # N_w_ge_w: for each row count the number of target scores (w) that exceed or tie it
-    N_w_ge_w: _Col = n_w.over(ge_w).alias("N_w_ge_w")
+    # n_w_ge_w: for each row count the number of target scores (w) that exceed or tie it
+    n_w_ge_w: _Col = n_w.over(ge_w).alias("n_w_ge_w")
 
     # DEBUG: print data
     with _pd.option_context("display.max_columns", None):
@@ -112,10 +112,10 @@ def compute_mixmax_fdr(
                     # dataset.peptides,
                     *dataset.scores,
                     dataset.targets,
-                    N_w_le_z,
-                    N_z_le_z,
-                    N_z_ge_w,
-                    N_w_ge_w,
+                    n_w_le_z,
+                    n_z_le_z,
+                    n_z_ge_w,
+                    n_w_ge_w,
                 ]
             ).toPandas()
         )
