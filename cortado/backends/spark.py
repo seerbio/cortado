@@ -132,6 +132,8 @@ def compute_mixmax_fdr(
     # This takes some attention as it's not immediately clear how to vectorize the nested loops.
     # For now, apply to all rows, not only targets.
 
+    # TODO: this is accessing the wrong values!!
+    # The jth ranked decoy depends on the histogram values for the jth ranked target!!
     est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
 
     est_pct_lt_z_clip = _fns.when(
