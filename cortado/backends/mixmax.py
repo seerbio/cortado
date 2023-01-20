@@ -97,46 +97,44 @@ def compute_mixmax_fdr(
     )
 
     # n_w_le_z: for each row count the number of target scores (w) worse than or tying it
-    n_w_le_z: _Col = n_w.over(le_z).alias("n_w_le_z")
+    n_w_le_z: _Col = n_w.over(le_z)
 
     # n_z_le_z: for each row count the number of decoy scores (z) worse than or tying it
-    n_z_le_z: _Col = n_z.over(le_z).alias("n_z_le_z")
+    n_z_le_z: _Col = n_z.over(le_z)
 
     # n_z_ge_w: for each row count the number of decoy scores (z) that exceed or tie it
-    n_z_ge_w: _Col = n_z.over(ge_w).alias("n_z_ge_w")
+    n_z_ge_w: _Col = n_z.over(ge_w)
 
     # n_w_ge_w: for each row count the number of target scores (w) that exceed or tie it
-    n_w_ge_w: _Col = n_w.over(ge_w).alias("n_w_ge_w")
+    n_w_ge_w: _Col = n_w.over(ge_w)
 
     # Step 2: Use the histograms to compute key values underlying the calculation.
     # This takes some attention as it's not immediately clear how to vectorize the nested loops.
     # For now, apply to all rows, not only targets.
 
-    est_pct_lt_z: _Col = (
-        (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
-    ).alias("est_pct_lt_z")
+    est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
 
-    est_pct_lt_z_clip = (
-        _fns.when(est_pct_lt_z < _fns.lit(0), _fns.lit(0)).otherwise(
-            _fns.when(est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
-                est_pct_lt_z
-            )
+    est_pct_lt_z_clip = _fns.when(
+        est_pct_lt_z < _fns.lit(0), _fns.lit(0)
+    ).otherwise(
+        _fns.when(est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
+            est_pct_lt_z
         )
-    ).alias("est_pct_lt_z_clip")
+    )
 
-    est_pct_lt_z_clip_decoys = (
-        _fns.when(dataset.targets, _fns.lit(0)).otherwise(est_pct_lt_z_clip)
-    ).alias("est_pct_lt_z_clip_decoys")
+    est_pct_lt_z_clip_decoys = _fns.when(
+        dataset.targets, _fns.lit(0)
+    ).otherwise(est_pct_lt_z_clip)
 
-    e1_cum: _Col = (
-        _fns.sum(est_pct_lt_z_clip_decoys * pi1).over(
-            _Window.orderBy(score_order).rowsBetween(
-                _Window.unboundedPreceding, _Window.currentRow
-            )
+    e1_cum: _Col = _fns.sum(est_pct_lt_z_clip_decoys * pi1).over(
+        _Window.orderBy(score_order).rowsBetween(
+            _Window.unboundedPreceding, _Window.currentRow
         )
-    ).alias("e1_cum")
+    )
 
     # Step 3: Compute estimated FDR from the other values
-    fdr: _Col = ((pi0 * n_z_ge_w + e1_cum) / n_w_ge_w).alias("fdr")
+    fdr: _Col = (pi0 * n_z_ge_w + e1_cum) / n_w_ge_w
 
-    return dataset.data.select("*", fdr)
+    fdr_clip: _Col = _fns.when(fdr > 1.0, 1).otherwise(fdr)
+
+    return dataset.data.withColumn("fdr", fdr_clip)
