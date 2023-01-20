@@ -5,13 +5,13 @@
 import logging as _logging
 
 from .crema import run_crema as _run_crema
-from .mixmax import run_mixmax as _run_mixmax
+from .spark import run_spark as _run_spark
 
 _logger = _logging.getLogger(__name__)
 
 _backends = {
     "crema": _run_crema,
-    "mixmax": _run_mixmax,
+    "spark": _run_spark,
 }
 
 

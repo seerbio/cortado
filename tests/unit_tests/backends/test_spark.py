@@ -1,0 +1,62 @@
+"""
+`test_spark`: test native Spark impl.
+"""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cortado.backends.crema import run_crema
+from cortado.backends.spark import compute_mixmax_fdr
+from cortado.utils import fdr_to_qvalue
+
+
+# TODO: test pi0 estimation
+
+
+@pytest.mark.parametrize(
+    ["data_fixture", "score_col"],
+    [
+        ("simple_psms", "x"),
+        ("asc_psms", "score"),
+        ("real_psms", "primary"),
+    ],
+)
+def test_spark_mixmax(request, data_fixture, score_col):
+    """
+    Test that Spark mixmax impl is consistent with `crema`.
+    Does NOT test pi0 estimation!!
+    """
+    data = request.getfixturevalue(data_fixture)
+
+    exp = run_crema(data, score_col, False, method="mixmax")
+
+    # Run underlying FDR algorithm with crema's pi0 estimate
+    fdrs = compute_mixmax_fdr(data, score_col, False, exp[0])
+
+    # Compute convex hull
+    qvals = fdr_to_qvalue(fdrs, "fdr").toPandas()
+
+    print(
+        pd.concat(
+            [
+                exp[1][[score_col, "q-value"]].reset_index(),
+                qvals[[score_col, "q-value"]].reset_index(),
+            ],
+            axis="columns",
+            ignore_index=True,
+        )
+    )
+
+    np.testing.assert_allclose(
+        exp[1][score_col],
+        qvals[score_col],
+        atol=0.0001,  # 0.01% absolute tolerance
+        err_msg="Score arrays differed",
+    )
+    np.testing.assert_allclose(
+        exp[1]["q-value"],
+        qvals["q-value"],
+        atol=0.0001,  # 0.01% absolute tolerance
+        err_msg="q-value arrays differed",
+    )

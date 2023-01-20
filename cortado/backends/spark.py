@@ -18,6 +18,22 @@ from ..utils import fdr_to_qvalue as _fdr_to_qvalue
 _logger = _logging.getLogger(__name__)
 
 
+def run_spark(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
+    """
+    Estimate FDR with a native Spark implementation.
+    """
+    method = kwargs.pop("method", "mixmax")
+
+    assert (
+        not kwargs.keys()
+    ), f"Got unexpected keyword argument(s): {list(kwargs.keys())}"
+
+    if method == "mixmax":
+        return run_mixmax(
+            dataset, score_column=score_column, desc=desc, **kwargs
+        )
+
+
 def run_mixmax(
     dataset: _PsmDataset, score_column: _Union[str, _Col], desc: bool = False
 ):
@@ -27,7 +43,11 @@ def run_mixmax(
     """
     pi0 = estimate_pi0(dataset, score_column, desc)
 
-    fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0)
+    if pi0 == 1.0:
+        # Singular case: all targets are false, all FDRs/q-values are 1.0
+        fdrs = dataset.data.withColumn("fdr", _fns.lit(1.0))
+    else:
+        fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0)
 
     return (
         pi0,
@@ -137,4 +157,4 @@ def compute_mixmax_fdr(
 
     fdr_clip: _Col = _fns.when(fdr > 1.0, 1).otherwise(fdr)
 
-    return dataset.data.withColumn("fdr", fdr_clip)
+    return dataset.data.withColumn("fdr", fdr_clip).filter(dataset.targets)
