@@ -7,8 +7,6 @@ be capable of scaling to large datasets, including PSM-level FDR at scale.
 import logging as _logging
 from typing import Union as _Union
 
-import pandas as _pd
-
 from pyspark.sql import Column as _Col
 from pyspark.sql import Window as _Window, WindowSpec as _WindowSpec
 from pyspark.sql import functions as _fns
@@ -33,7 +31,9 @@ def run_mixmax(
 
     return (
         pi0,
-        _fdr_to_qvalue(fdrs, "fdr").drop("fdr"),
+        _fdr_to_qvalue(fdrs, "fdr")
+        .drop("fdr")
+        .toPandas(),  # TODO: return native Spark
     )
 
 
@@ -63,6 +63,9 @@ def compute_mixmax_fdr(
     """
 
     assert 0 <= pi0 < 1, f"pi_0 out of range: {pi0}"
+
+    pi0 = _fns.lit(pi0)
+    pi1 = _fns.lit(1.0) - pi0
 
     score_column = (
         score_column
@@ -105,32 +108,35 @@ def compute_mixmax_fdr(
     # n_w_ge_w: for each row count the number of target scores (w) that exceed or tie it
     n_w_ge_w: _Col = n_w.over(ge_w).alias("n_w_ge_w")
 
-    # Step 2: Use the histograms to compute a key value underlying the calculation.
+    # Step 2: Use the histograms to compute key values underlying the calculation.
     # This takes some attention as it's not immediately clear how to vectorize the nested loops.
     # For now, apply to all rows, not only targets.
 
     est_pct_lt_z: _Col = (
-        (n_w_le_z - _fns.lit(pi0) * n_z_le_z)
-        / (_fns.lit(1.0 - pi0) * n_z_le_z)
+        (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
     ).alias("est_pct_lt_z")
 
-    # DEBUG: print data
-    with _pd.option_context("display.max_columns", None):
-        msg = str(
-            dataset.data.select(
-                [
-                    # *dataset.spectra,
-                    # dataset.peptides,
-                    *dataset.scores,
-                    dataset.targets,
-                    n_w_le_z,
-                    n_z_le_z,
-                    n_z_ge_w,
-                    n_w_ge_w,
-                    est_pct_lt_z,
-                ]
-            ).toPandas()
+    est_pct_lt_z_clip = (
+        _fns.when(est_pct_lt_z < _fns.lit(0), _fns.lit(0)).otherwise(
+            _fns.when(est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
+                est_pct_lt_z
+            )
         )
-        _logger.debug(msg)
+    ).alias("est_pct_lt_z_clip")
 
-    raise NotImplementedError("TODO")  # TODO
+    est_pct_lt_z_clip_decoys = (
+        _fns.when(dataset.targets, _fns.lit(0)).otherwise(est_pct_lt_z_clip)
+    ).alias("est_pct_lt_z_clip_decoys")
+
+    e1_cum: _Col = (
+        _fns.sum(est_pct_lt_z_clip_decoys * pi1).over(
+            _Window.orderBy(score_order).rowsBetween(
+                _Window.unboundedPreceding, _Window.currentRow
+            )
+        )
+    ).alias("e1_cum")
+
+    # Step 3: Compute estimated FDR from the other values
+    fdr: _Col = ((pi0 * n_z_ge_w + e1_cum) / n_w_ge_w).alias("fdr")
+
+    return dataset.data.select("*", fdr)
