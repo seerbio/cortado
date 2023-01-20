@@ -30,12 +30,19 @@ def test_spark_mixmax(request, data_fixture, score_col):
     data = request.getfixturevalue(data_fixture)
 
     exp = run_crema(data, score_col, False, method="mixmax")
+    crema_pi0 = exp[0]
 
     # Run underlying FDR algorithm with crema's pi0 estimate
-    fdrs = compute_mixmax_fdr(data, score_col, False, exp[0])
+    print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
+    fdrs = compute_mixmax_fdr(data, score_col, False, crema_pi0)
+
+    with pd.option_context("display.max_columns", None):
+        print(fdrs.toPandas())
 
     # Compute convex hull
-    qvals = fdr_to_qvalue(fdrs, "fdr").toPandas()
+    qvals = fdr_to_qvalue(
+        fdrs.filter(fdrs[data.target_column]), "fdr"
+    ).toPandas()
 
     print(
         pd.concat(

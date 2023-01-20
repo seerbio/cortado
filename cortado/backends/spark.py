@@ -155,6 +155,16 @@ def compute_mixmax_fdr(
     # Step 3: Compute estimated FDR from the other values
     fdr: _Col = (pi0 * n_z_ge_w + e1_cum) / n_w_ge_w
 
-    fdr_clip: _Col = _fns.when(fdr > 1.0, 1).otherwise(fdr)
+    fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
 
-    return dataset.data.withColumn("fdr", fdr_clip).filter(dataset.targets)
+    # TODO: return fewer columns
+    return dataset.data.select(
+        "*",
+        n_w_le_z.alias("n_w_le_z"),
+        n_z_le_z.alias("n_z_le_z"),
+        n_z_ge_w.alias("n_z_ge_w"),
+        n_w_ge_w.alias("n_w_ge_w"),
+        est_pct_lt_z_clip_decoys.alias("p_hat"),
+        e1_cum.alias("E1"),
+        fdr_clip.alias("fdr"),
+    )
