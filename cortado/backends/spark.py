@@ -95,7 +95,7 @@ def compute_mixmax_fdr(
 
     # Sort best to worst
     score_order: _Col = score_column if desc else score_column.desc()
-    best_to_worst = _Window.orderBy(score_order, dataset.targets)
+    best_to_worst: _WindowSpec = _Window.orderBy(score_order, dataset.targets)
 
     # For now, we begin by following the pseudocode laid out in Keich, Noble, et al (2015)
     # even though this implementation may not be optimized for distributed computing.
@@ -148,7 +148,7 @@ def compute_mixmax_fdr(
     ).otherwise(est_pct_lt_z_clip)
 
     e1_cum: _Col = _fns.sum(est_pct_lt_z_clip_decoys * pi1).over(
-        _Window.orderBy(best_to_worst).rowsBetween(
+        best_to_worst.rowsBetween(
             _Window.unboundedPreceding, _Window.currentRow
         )
     )
