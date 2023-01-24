@@ -52,6 +52,7 @@ def run_mixmax(
     return (
         pi0,
         _fdr_to_qvalue(fdrs, "fdr")
+        .filter(_fns.col(dataset.target_column))
         .drop("fdr")
         .toPandas(),  # TODO: return native Spark
     )
@@ -161,11 +162,11 @@ def compute_mixmax_fdr(
     # TODO: return fewer columns
     return dataset.data.select(
         "*",
-        n_w_le_z.alias("n_w_le_z"),
-        n_z_le_z.alias("n_z_le_z"),
-        n_z_ge_w.alias("n_z_ge_w"),
-        n_w_ge_w.alias("n_w_ge_w"),
-        est_pct_lt_z_clip_decoys.alias("p_hat"),
-        e1_cum.alias("E1"),
+        # n_w_le_z.alias("n_w_le_z"),
+        # n_z_le_z.alias("n_z_le_z"),
+        # n_z_ge_w.alias("n_z_ge_w"),
+        # n_w_ge_w.alias("n_w_ge_w"),
+        # est_pct_lt_z_clip_decoys.alias("p_hat"),
+        # e1_cum.alias("E1"),
         fdr_clip.alias("fdr"),
     )
