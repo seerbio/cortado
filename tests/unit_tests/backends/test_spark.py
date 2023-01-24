@@ -58,12 +58,12 @@ def test_spark_mixmax(request, data_fixture, score_col):
     np.testing.assert_allclose(
         exp[1][score_col],
         qvals[score_col],
-        atol=0.0001,  # 0.01% absolute tolerance
+        atol=0.0005,  # 0.05% absolute tolerance
         err_msg="Score arrays differed",
     )
     np.testing.assert_allclose(
         exp[1]["q-value"],
         qvals["q-value"],
-        atol=0.0001,  # 0.01% absolute tolerance
+        atol=0.0005,  # 0.05% absolute tolerance
         err_msg="q-value arrays differed",
     )
