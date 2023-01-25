@@ -17,21 +17,25 @@ from ..utils import fdr_to_qvalue as _fdr_to_qvalue
 
 _logger = _logging.getLogger(__name__)
 
+_mixmax = "mixmax"
+
 
 def run_spark(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     """
     Estimate FDR with a native Spark implementation.
     """
-    method = kwargs.pop("method", "mixmax")
+    method = kwargs.pop("method", _mixmax)
 
     assert (
         not kwargs.keys()
     ), f"Got unexpected keyword argument(s): {list(kwargs.keys())}"
 
-    if method == "mixmax":
-        return run_mixmax(
-            dataset, score_column=score_column, desc=desc, **kwargs
+    if method != _mixmax:
+        raise NotImplementedError(
+            f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
         )
+
+    return run_mixmax(dataset, score_column=score_column, desc=desc, **kwargs)
 
 
 def run_mixmax(
@@ -159,7 +163,6 @@ def compute_mixmax_fdr(
 
     fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
 
-    # TODO: return fewer columns
     return dataset.data.select(
         "*",
         # n_w_le_z.alias("n_w_le_z"),
