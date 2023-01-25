@@ -8,6 +8,7 @@ import logging as _logging
 from typing import Union as _Union
 
 from pyspark.sql import Column as _Col
+from pyspark.sql import DataFrame as _PsDataframe
 from pyspark.sql import Window as _Window, WindowSpec as _WindowSpec
 from pyspark.sql import functions as _fns
 
@@ -53,12 +54,17 @@ def run_mixmax(
     else:
         fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0)
 
-    return (
-        pi0,
+    qval_df: _PsDataframe = (
         _fdr_to_qvalue(fdrs, "fdr")
         .filter(_fns.col(dataset.target_column))
         .drop("fdr")
-        .toPandas(),  # TODO: return native Spark
+    )
+
+    assert "q-value" in qval_df.columns
+
+    return (
+        pi0,
+        qval_df.toPandas(),  # TODO: return native Spark
     )
 
 
