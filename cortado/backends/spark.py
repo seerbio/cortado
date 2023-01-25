@@ -108,10 +108,11 @@ def compute_mixmax_fdr(
     score_order: _Col = score_column if desc else score_column.desc()
     best_to_worst: _WindowSpec = _Window.orderBy(score_order, dataset.targets)
 
-    # For now, we begin by following the pseudocode laid out in Keich, Noble, et al (2015)
-    # even though this implementation may not be optimized for distributed computing.
-    # However, we do attempt to use efficient vectorized representations and the PySpark SQL
-    # API instead of the looping approach presented in the publication.
+    # While the code follows the general approach from the pseudocode in Keich, Noble, et al (2015)
+    # it must be adapted to run efficiently in a distributed computing environment. In particular,
+    # because cumulative sums/counts require coordinating the entire dataset, we instead reduce the
+    # data to appropriately-sized blocks and perform the MixMax calculation over those. In a final
+    # step (not implemented) we can propagate fine-grained q-value estimates within each block.
     #
     # W == target score vector
     # Z == decoy score vector
