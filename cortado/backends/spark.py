@@ -133,9 +133,10 @@ def compute_mixmax_fdr(
     # ...and transform to aggregated block-level stats
 
     def _reduce_group(score_column_name, target_column_name):
-        return lambda grp: pd.DataFrame(
+        return lambda key, grp: pd.DataFrame(
             [
                 {
+                    "__block": key[0],
                     "__min_score": grp[score_column_name].min(),
                     "__max_score": grp[score_column_name].max(),
                     "__num_targets": grp[target_column_name].astype(int).sum(),
@@ -146,17 +147,20 @@ def compute_mixmax_fdr(
             ]
         )
 
-    blocks = data.groupby(_fns.col("__block")).applyInPandas(
+    blocks = data.groupby("__block").applyInPandas(
         _reduce_group(score_column_name, dataset.target_column),
-        schema="__min_score float, __max_score float, __num_targets int, __num_decoys int",
+        schema="__block int, __min_score float, __max_score float, __num_targets int, __num_decoys int",
     )
+    assert "__block" in blocks.columns, str(blocks.columns)
 
     # Step 1: Compute histograms over blocks using window functions
 
     # Sort best to worst
     block_score_col = _fns.col("__max_score")
-    score_order: _Col = block_score_col if desc else block_score_col.desc()
-    best_to_worst: _WindowSpec = _Window.orderBy(score_order)
+    block_score_order: _Col = (
+        block_score_col if desc else block_score_col.desc()
+    )
+    best_to_worst: _WindowSpec = _Window.orderBy(block_score_order)
 
     n_w: _Col = _fns.sum(blocks.__num_targets)
     n_z: _Col = _fns.sum(blocks.__num_decoys)
@@ -213,7 +217,7 @@ def compute_mixmax_fdr(
 
     fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
 
-    return blocks.select(
+    block_fdr_data = blocks.select(
         "*",
         n_w_le_z.alias("n_w_le_z"),
         n_z_le_z.alias("n_z_le_z"),
@@ -222,6 +226,11 @@ def compute_mixmax_fdr(
         sigma_p_hat.alias("sigma_p_hat"),
         e1_cum.alias("E1"),
         fdr_clip.alias("fdr"),
-        (_fns.col("__num_targets") > 0).alias(dataset.target_column),
-        _fns.col("__max_score").alias(score_column_name),
     )
+
+    # Step 4: Join block-level estimates back into the full dataset
+    join_data = data.join(block_fdr_data, on="__block",).sort(
+        score_column if desc else score_column.desc(), dataset.target_column
+    )
+
+    return join_data
