@@ -7,10 +7,13 @@ be capable of scaling to large datasets, including PSM-level FDR at scale.
 import logging as _logging
 from typing import Union as _Union
 
+import pandas as pd
 from pyspark.sql import Column as _Col
 from pyspark.sql import DataFrame as _PsDataframe
 from pyspark.sql import Window as _Window, WindowSpec as _WindowSpec
 from pyspark.sql import functions as _fns
+
+from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
 
 from wheely.mammoth import PsmDataset as _PsmDataset
 
@@ -27,20 +30,19 @@ def run_spark(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     """
     method = kwargs.pop("method", _mixmax)
 
-    assert (
-        not kwargs.keys()
-    ), f"Got unexpected keyword argument(s): {list(kwargs.keys())}"
-
     if method != _mixmax:
         raise NotImplementedError(
             f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
         )
 
-    return run_mixmax(dataset, score_column=score_column, desc=desc)
+    return run_mixmax(dataset, score_column=score_column, desc=desc, **kwargs)
 
 
 def run_mixmax(
-    dataset: _PsmDataset, score_column: _Union[str, _Col], desc: bool = False
+    dataset: _PsmDataset,
+    score_column: _Union[str, _Col],
+    desc: bool = False,
+    **kwargs,
 ):
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
@@ -52,7 +54,7 @@ def run_mixmax(
         # Singular case: all targets are false, all FDRs/q-values are 1.0
         fdrs = dataset.data.withColumn("fdr", _fns.lit(1.0))
     else:
-        fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0)
+        fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0, **kwargs)
 
     qval_df: _PsDataframe = (
         _fdr_to_qvalue(fdrs, "fdr")
@@ -83,6 +85,7 @@ def compute_mixmax_fdr(
     score_column: _Union[str, _Col],
     desc: bool,
     pi0: float,
+    num_blocks: int = 100000,
 ):
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
@@ -104,9 +107,9 @@ def compute_mixmax_fdr(
         else _fns.col(score_column)
     )
 
-    # Sort best to worst
-    score_order: _Col = score_column if desc else score_column.desc()
-    best_to_worst: _WindowSpec = _Window.orderBy(score_order, dataset.targets)
+    # Get the column name this way to support users passing
+    # a pyspark.sql.Column containing the score.
+    score_column_name = dataset.data.select(score_column).columns[0]
 
     # While the code follows the general approach from the pseudocode in Keich, Noble, et al (2015)
     # it must be adapted to run efficiently in a distributed computing environment. In particular,
@@ -117,10 +120,46 @@ def compute_mixmax_fdr(
     # W == target score vector
     # Z == decoy score vector
 
-    # Step 1: Compute histograms using window functions
+    # Step 0: Roll up to blocks
 
-    n_w: _Col = _fns.sum(dataset.targets.astype("int"))
-    n_z: _Col = _fns.sum((~dataset.targets).astype("int"))
+    # Compute block IDs
+    disc = _QuantileDiscretizer(
+        numBuckets=num_blocks,
+        inputCol=score_column_name,
+        outputCol=f"__block",
+    )
+    data = disc.fit(dataset.data).transform(dataset.data)
+
+    # ...and transform to aggregated block-level stats
+
+    def _reduce_group(score_column_name, target_column_name):
+        return lambda grp: pd.DataFrame(
+            [
+                {
+                    "__min_score": grp[score_column_name].min(),
+                    "__max_score": grp[score_column_name].max(),
+                    "__num_targets": grp[target_column_name].astype(int).sum(),
+                    "__num_decoys": (~grp[target_column_name])
+                    .astype(int)
+                    .sum(),
+                }
+            ]
+        )
+
+    blocks = data.groupby(_fns.col("__block")).applyInPandas(
+        _reduce_group(score_column_name, dataset.target_column),
+        schema="__min_score float, __max_score float, __num_targets int, __num_decoys int",
+    )
+
+    # Step 1: Compute histograms over blocks using window functions
+
+    # Sort best to worst
+    block_score_col = _fns.col("__max_score")
+    score_order: _Col = block_score_col if desc else block_score_col.desc()
+    best_to_worst: _WindowSpec = _Window.orderBy(score_order)
+
+    n_w: _Col = _fns.sum(blocks.__num_targets)
+    n_z: _Col = _fns.sum(blocks.__num_decoys)
 
     le_z: _WindowSpec = best_to_worst.rowsBetween(
         _Window.currentRow, _Window.unboundedFollowing
@@ -142,8 +181,13 @@ def compute_mixmax_fdr(
     n_w_ge_w: _Col = n_w.over(ge_w)
 
     # Step 2: Use the histograms to compute key values underlying the calculation.
-    # This takes some attention as it's not immediately clear how to vectorize the nested loops.
-    # For now, apply to all rows, not only targets.
+    # We only calculate these values once per block, so we need to estimate the result of
+    # visiting multiple decoys, then multiple targets. It's critical here to pay attention
+    # to boundary conditions and off-by-one errors, as these could affect the error bounds
+    # of this rough estimate.
+
+    # We can roughly assume that all the decoys in the block have the best score, and all
+    # the targets have the worst score.
 
     est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
 
@@ -155,11 +199,10 @@ def compute_mixmax_fdr(
         )
     )
 
-    est_pct_lt_z_clip_decoys = _fns.when(
-        dataset.targets, _fns.lit(0)
-    ).otherwise(est_pct_lt_z_clip)
+    # This is the total p_hat value for num_decoys decoy rows
+    sigma_p_hat = _fns.col("__num_decoys") * est_pct_lt_z_clip
 
-    e1_cum: _Col = _fns.sum(est_pct_lt_z_clip_decoys * pi1).over(
+    e1_cum: _Col = _fns.sum(sigma_p_hat * pi1).over(
         best_to_worst.rowsBetween(
             _Window.unboundedPreceding, _Window.currentRow
         )
@@ -170,13 +213,15 @@ def compute_mixmax_fdr(
 
     fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
 
-    return dataset.data.select(
+    return blocks.select(
         "*",
-        # n_w_le_z.alias("n_w_le_z"),
-        # n_z_le_z.alias("n_z_le_z"),
-        # n_z_ge_w.alias("n_z_ge_w"),
-        # n_w_ge_w.alias("n_w_ge_w"),
-        # est_pct_lt_z_clip_decoys.alias("p_hat"),
-        # e1_cum.alias("E1"),
+        n_w_le_z.alias("n_w_le_z"),
+        n_z_le_z.alias("n_z_le_z"),
+        n_z_ge_w.alias("n_z_ge_w"),
+        n_w_ge_w.alias("n_w_ge_w"),
+        sigma_p_hat.alias("sigma_p_hat"),
+        e1_cum.alias("E1"),
         fdr_clip.alias("fdr"),
+        (_fns.col("__num_targets") > 0).alias(dataset.target_column),
+        _fns.col("__max_score").alias(score_column_name),
     )
