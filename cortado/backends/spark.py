@@ -35,7 +35,7 @@ def run_spark(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
             f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
         )
 
-    return run_mixmax(dataset, score_column=score_column, desc=desc, **kwargs)
+    return run_mixmax(dataset, score_column=score_column, desc=desc)
 
 
 def run_mixmax(
