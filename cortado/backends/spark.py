@@ -165,24 +165,22 @@ def compute_mixmax_fdr(
     n_w: _Col = _fns.sum(blocks.__num_targets)
     n_z: _Col = _fns.sum(blocks.__num_decoys)
 
-    le_z: _WindowSpec = best_to_worst.rowsBetween(
-        _Window.currentRow, _Window.unboundedFollowing
-    )
-    ge_w: _WindowSpec = best_to_worst.rowsBetween(
-        _Window.unboundedPreceding, _Window.currentRow
-    )
+    # Only sum over preceding or following blocks; we will handle the contribution
+    # of the targets/decoys grouped within each row ourselves.
+    lt: _WindowSpec = best_to_worst.rowsBetween(1, _Window.unboundedFollowing)
+    gt: _WindowSpec = best_to_worst.rowsBetween(_Window.unboundedPreceding, -1)
 
-    # n_w_le_z: for each row count the number of target scores (w) worse than or tying it
-    n_w_le_z: _Col = n_w.over(le_z)
+    # n_w_lt: for each block count the number of targets (w) strictly worse than it
+    n_w_lt: _Col = _fns.coalesce(n_w.over(lt), _fns.lit(0))
 
-    # n_z_le_z: for each row count the number of decoy scores (z) worse than or tying it
-    n_z_le_z: _Col = n_z.over(le_z)
+    # n_z_lt: for each block count the number of decoys (z) strictly worse than it
+    n_z_lt: _Col = _fns.coalesce(n_z.over(lt), _fns.lit(0))
 
-    # n_z_ge_w: for each row count the number of decoy scores (z) that exceed or tie it
-    n_z_ge_w: _Col = n_z.over(ge_w)
+    # n_z_gt: for each block count the number of decoys (z) strictly better than it
+    n_z_gt: _Col = _fns.coalesce(n_z.over(gt), _fns.lit(0))
 
-    # n_w_ge_w: for each row count the number of target scores (w) that exceed or tie it
-    n_w_ge_w: _Col = n_w.over(ge_w)
+    # n_w_gt: for each block count the number of targets (w) strictly better than it
+    n_w_gt: _Col = _fns.coalesce(n_w.over(gt), _fns.lit(0))
 
     # Step 2: Use the histograms to compute key values underlying the calculation.
     # We only calculate these values once per block, so we need to estimate the result of
@@ -193,7 +191,10 @@ def compute_mixmax_fdr(
     # We can roughly assume that all the decoys in the block have the best score, and all
     # the targets have the worst score.
 
-    est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
+    n_w_le: _Col = n_w_lt + _fns.col("__num_targets")
+    n_z_le: _Col = n_z_lt + _fns.col("__num_decoys")
+
+    est_pct_lt_z: _Col = (n_w_le - pi0 * n_z_le) / (pi1 * n_z_le)
 
     est_pct_lt_z_clip = _fns.when(
         est_pct_lt_z < _fns.lit(0), _fns.lit(0)
@@ -212,25 +213,51 @@ def compute_mixmax_fdr(
         )
     )
 
-    # Step 3: Compute estimated FDR from the other values
-    fdr: _Col = (pi0 * n_z_ge_w + e1_cum) / n_w_ge_w
+    block_fdr_data = blocks.select(
+        "*",
+        n_w_lt.alias("n_w_lt"),
+        n_z_lt.alias("n_z_lt"),
+        n_w_gt.alias("n_w_gt"),
+        n_z_gt.alias("n_z_gt"),
+        n_w_le.alias("n_w_le"),
+        n_z_le.alias("n_z_le"),
+        sigma_p_hat.alias("sigma_p_hat"),
+        e1_cum.alias("E1"),
+    )
+
+    # Step 3: Join block-level estimates back into the full dataset
+    score_order = (
+        score_column if desc else score_column.desc(),
+        dataset.targets,
+    )
+    join_data = data.join(block_fdr_data, on="__block")
+
+    # Recompute the histograms using block sums and counts within each block
+    ge_window = (
+        _Window.partitionBy("__block")
+        .orderBy(*score_order)
+        .rowsBetween(_Window.unboundedPreceding, 0)
+    )
+    n_w_ge_block: _Col = _fns.sum(
+        _fns.col(dataset.target_column).astype("int")
+    ).over(ge_window)
+    n_z_ge_block: _Col = _fns.sum(
+        (~_fns.col(dataset.target_column)).astype("int")
+    ).over(ge_window)
+
+    n_w_ge: _Col = _fns.col("n_w_gt") + n_w_ge_block
+    n_z_ge: _Col = _fns.col("n_z_gt") + n_z_ge_block
+
+    # Step 4: Compute estimated FDR from the other values
+    fdr: _Col = (pi0 * n_z_ge + _fns.col("E1")) / n_w_ge
 
     fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
 
-    block_fdr_data = blocks.select(
+    return join_data.select(
         "*",
-        n_w_le_z.alias("n_w_le_z"),
-        n_z_le_z.alias("n_z_le_z"),
-        n_z_ge_w.alias("n_z_ge_w"),
-        n_w_ge_w.alias("n_w_ge_w"),
-        sigma_p_hat.alias("sigma_p_hat"),
-        e1_cum.alias("E1"),
+        n_w_ge_block.alias("n_w_ge_block"),
+        n_z_ge_block.alias("n_z_ge_block"),
+        n_w_ge.alias("n_w_ge"),
+        n_z_ge.alias("n_z_ge"),
         fdr_clip.alias("fdr"),
-    )
-
-    # Step 4: Join block-level estimates back into the full dataset
-    join_data = data.join(block_fdr_data, on="__block",).sort(
-        score_column if desc else score_column.desc(), dataset.target_column
-    )
-
-    return join_data
+    ).sort(*score_order)
