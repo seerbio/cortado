@@ -230,7 +230,7 @@ def compute_mixmax_fdr(
         score_column if desc else score_column.desc(),
         dataset.targets,
     )
-    join_data = data.join(block_fdr_data, on="__block")
+    join_data = data.join(_fns.broadcast(block_fdr_data), on="__block")
 
     # Recompute the histograms using block sums and counts within each block
     block_ge_window = (
