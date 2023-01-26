@@ -128,7 +128,7 @@ def compute_mixmax_fdr(
         inputCol=score_column_name,
         outputCol=f"__block",
     )
-    data = disc.fit(dataset.data).transform(dataset.data)
+    data = disc.fit(dataset.data).transform(dataset.data).cache()
 
     # ...and transform to aggregated block-level stats
 
@@ -230,20 +230,20 @@ def compute_mixmax_fdr(
         score_column if desc else score_column.desc(),
         dataset.targets,
     )
-    join_data = data.join(block_fdr_data, on="__block")
+    join_data = data.join(block_fdr_data, on="__block").cache()
 
     # Recompute the histograms using block sums and counts within each block
-    ge_window = (
+    block_ge_window = (
         _Window.partitionBy("__block")
         .orderBy(*score_order)
         .rowsBetween(_Window.unboundedPreceding, 0)
     )
     n_w_ge_block: _Col = _fns.sum(
         _fns.col(dataset.target_column).astype("int")
-    ).over(ge_window)
+    ).over(block_ge_window)
     n_z_ge_block: _Col = _fns.sum(
         (~_fns.col(dataset.target_column)).astype("int")
-    ).over(ge_window)
+    ).over(block_ge_window)
 
     n_w_ge: _Col = _fns.col("n_w_gt") + n_w_ge_block
     n_z_ge: _Col = _fns.col("n_z_gt") + n_z_ge_block

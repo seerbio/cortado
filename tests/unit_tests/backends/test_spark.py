@@ -36,6 +36,8 @@ def test_spark_mixmax(request, data_fixture, score_col):
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
     fdrs = compute_mixmax_fdr(data, score_col, False, crema_pi0, num_blocks=8)
 
+    fdrs.explain(mode="formatted")
+
     with pd.option_context("display.max_columns", None):
         print(fdrs.toPandas())
 
