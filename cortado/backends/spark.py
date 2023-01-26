@@ -128,7 +128,7 @@ def compute_mixmax_fdr(
         inputCol=score_column_name,
         outputCol=f"__block",
     )
-    data = disc.fit(dataset.data).transform(dataset.data).cache()
+    data = disc.fit(dataset.data).transform(dataset.data)
 
     # ...and transform to aggregated block-level stats
 
@@ -230,7 +230,7 @@ def compute_mixmax_fdr(
         score_column if desc else score_column.desc(),
         dataset.targets,
     )
-    join_data = data.join(block_fdr_data, on="__block").cache()
+    join_data = data.join(block_fdr_data, on="__block")
 
     # Recompute the histograms using block sums and counts within each block
     block_ge_window = (
