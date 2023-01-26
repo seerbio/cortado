@@ -226,11 +226,18 @@ def compute_mixmax_fdr(
     )
 
     # Step 3: Join block-level estimates back into the full dataset
+    join_data = data.join(
+        _fns.broadcast(
+            block_fdr_data
+        ),  # Key optimization: broadcast the block-level data
+        on="__block",
+        how="left",
+    )
+
     score_order = (
         score_column if desc else score_column.desc(),
         dataset.targets,
     )
-    join_data = data.join(_fns.broadcast(block_fdr_data), on="__block")
 
     # Recompute the histograms using block sums and counts within each block
     block_ge_window = (
