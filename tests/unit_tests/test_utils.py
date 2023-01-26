@@ -22,12 +22,12 @@ def assert_qvalue_properties(qvals):
 def test_fdr_to_qvalue(spark_session):
     """Test convex hull method."""
 
-    # Test convex propagation of all-ones
-    fdrs = np.concatenate([np.array([1.0]), np.zeros(15)])
+    # Test convex propagation of all-zeroes
+    fdrs = np.concatenate([np.full(15, 1.0), np.array([0.0])])
     df = spark_session.createDataFrame(pd.DataFrame(fdrs, columns=["fdr"]))
     res = fdr_to_qvalue(df, fdr_col="fdr")
     qvals = res.toPandas()["q-value"]
-    assert all(qvals == 1.0)
+    assert all(qvals == 0.0)
     assert_qvalue_properties(qvals)
 
     # Test all zeroes

@@ -25,10 +25,10 @@ def fdr_to_qvalue(
 
     return dataframe.select(
         "*",
-        _fns.max(fdr_col)
+        _fns.min(fdr_col)
         .over(
             _PsWindow.rowsBetween(
-                _PsWindow.unboundedPreceding, _PsWindow.currentRow
+                _PsWindow.currentRow, _PsWindow.unboundedFollowing
             )
         )
         .alias(result_col),
