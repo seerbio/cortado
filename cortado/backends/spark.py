@@ -194,6 +194,9 @@ def compute_mixmax_fdr(
     n_w_le: _Col = n_w_lt + _fns.col("__num_targets")
     n_z_le: _Col = n_z_lt + _fns.col("__num_decoys")
 
+    n_w_ge: _Col = n_w_gt + _fns.col("__num_targets")
+    n_z_ge: _Col = n_z_gt + _fns.col("__num_decoys")
+
     est_pct_lt_z: _Col = (n_w_le - pi0 * n_z_le) / (pi1 * n_z_le)
 
     est_pct_lt_z_clip = _fns.when(
@@ -213,58 +216,37 @@ def compute_mixmax_fdr(
         )
     )
 
+    # Step 3: Compute estimated FDR from the other values
+    fdr: _Col = (pi0 * n_z_ge + e1_cum) / n_w_ge
+
+    fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
+
     block_fdr_data = blocks.select(
-        "*",
-        n_w_lt.alias("n_w_lt"),
-        n_z_lt.alias("n_z_lt"),
-        n_w_gt.alias("n_w_gt"),
-        n_z_gt.alias("n_z_gt"),
+        "__block",
+        # n_w_lt.alias("n_w_lt"),
+        # n_z_lt.alias("n_z_lt"),
+        # n_w_gt.alias("n_w_gt"),
+        # n_z_gt.alias("n_z_gt"),
         n_w_le.alias("n_w_le"),
         n_z_le.alias("n_z_le"),
-        sigma_p_hat.alias("sigma_p_hat"),
+        n_w_ge.alias("n_w_ge"),
+        n_z_ge.alias("n_z_ge"),
+        # sigma_p_hat.alias("sigma_p_hat"),
         e1_cum.alias("E1"),
+        fdr_clip.alias("fdr"),
     )
 
-    # Step 3: Join block-level estimates back into the full dataset
+    # Step 4: Join block-level FDR estimates back into the full dataset.
+    # Don't bother to re-estimate FDR more granularly as that can be
+    # very slow.
     join_data = data.join(
-        _fns.broadcast(
-            block_fdr_data
-        ),  # Key optimization: broadcast the block-level data
+        # Key optimization: broadcast the block-level data
+        _fns.broadcast(block_fdr_data),
         on="__block",
         how="left",
     )
 
-    score_order = (
+    return join_data.sort(
         score_column if desc else score_column.desc(),
         dataset.targets,
     )
-
-    # Recompute the histograms using block sums and counts within each block
-    block_ge_window = (
-        _Window.partitionBy("__block")
-        .orderBy(*score_order)
-        .rowsBetween(_Window.unboundedPreceding, 0)
-    )
-    n_w_ge_block: _Col = _fns.sum(
-        _fns.col(dataset.target_column).astype("int")
-    ).over(block_ge_window)
-    n_z_ge_block: _Col = _fns.sum(
-        (~_fns.col(dataset.target_column)).astype("int")
-    ).over(block_ge_window)
-
-    n_w_ge: _Col = _fns.col("n_w_gt") + n_w_ge_block
-    n_z_ge: _Col = _fns.col("n_z_gt") + n_z_ge_block
-
-    # Step 4: Compute estimated FDR from the other values
-    fdr: _Col = (pi0 * n_z_ge + _fns.col("E1")) / n_w_ge
-
-    fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
-
-    return join_data.select(
-        "*",
-        n_w_ge_block.alias("n_w_ge_block"),
-        n_z_ge_block.alias("n_z_ge_block"),
-        n_w_ge.alias("n_w_ge"),
-        n_z_ge.alias("n_z_ge"),
-        fdr_clip.alias("fdr"),
-    ).sort(*score_order)
