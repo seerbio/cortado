@@ -42,18 +42,26 @@ def test_spark_mixmax(request, data_fixture, score_col):
         print(fdrs.toPandas())
 
     # Compute convex hull
-    qvals = fdr_to_qvalue(
-        fdrs.filter(fdrs[data.target_column]), "fdr"
+    tgt_fdrs = fdrs.filter(fdrs[data.target_column])
+    qvals = (
+        fdr_to_qvalue(tgt_fdrs, "fdr").select(
+            "*",
+            getattr(
+                fdr_to_qvalue(tgt_fdrs, "fdr_lwr", result_col="q-value_lwr"),
+                "q-value_lwr",
+            ),
+        )
     ).toPandas()
 
     print(
         pd.concat(
             [
-                exp[1][[score_col, "q-value"]].reset_index(),
-                qvals[[score_col, "q-value"]].reset_index(),
+                exp[1][[score_col, "q-value"]].reset_index(keep=False),
+                qvals[[score_col, "q-value_lwr", "q-value"]].reset_index(
+                    keep=False
+                ),
             ],
             axis="columns",
-            ignore_index=True,
         )
     )
 

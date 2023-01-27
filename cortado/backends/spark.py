@@ -188,7 +188,7 @@ def compute_mixmax_fdr(
     # to boundary conditions and off-by-one errors, as these could affect the error bounds
     # of this rough estimate.
 
-    # We can roughly assume that all the decoys in the block have the best score, and all
+    # Conservatively, assume that all the decoys in the block have the best score, and all
     # the targets have the worst score.
 
     n_w_le: _Col = n_w_lt + _fns.col("__num_targets")
@@ -221,19 +221,59 @@ def compute_mixmax_fdr(
 
     fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
 
+    # Alternatively, assume that all the targets in the block have the best score, and all
+    # the decoys have the worst score.
+
+    alt_n_w_le: _Col = n_w_lt
+    alt_n_z_le: _Col = n_z_lt + _fns.col("__num_decoys")
+
+    alt_n_w_ge: _Col = n_w_gt + _fns.col("__num_targets")
+    alt_n_z_ge: _Col = n_z_gt
+
+    alt_est_pct_lt_z: _Col = (alt_n_w_le - pi0 * alt_n_z_le) / (
+        pi1 * alt_n_z_le
+    )
+
+    alt_est_pct_lt_z_clip = _fns.when(
+        alt_est_pct_lt_z < _fns.lit(0), _fns.lit(0)
+    ).otherwise(
+        _fns.when(alt_est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
+            alt_est_pct_lt_z
+        )
+    )
+
+    # This is the total p_hat value for num_decoys decoy rows
+    alt_sigma_p_hat = _fns.col("__num_decoys") * est_pct_lt_z_clip
+
+    # Important, this must LAG by one row, as the p_hat contribution
+    # of this block's decoys doesn't come until the next block (under
+    # this alternate, liberal assumption)
+    alt_e1_cum: _Col = _fns.sum(sigma_p_hat * pi1).over(
+        best_to_worst.rowsBetween(_Window.unboundedPreceding, -1)
+    )
+
+    # Step 3: Compute estimated FDR from the other values
+    alt_fdr: _Col = (
+        pi0 * alt_n_z_ge + _fns.coalesce(alt_e1_cum, _fns.lit(0))
+    ) / alt_n_w_ge
+
+    alt_fdr_clip: _Col = _fns.when(alt_fdr > 1.0, 1.0).otherwise(alt_fdr)
+
     block_fdr_data = blocks.select(
         "__block",
         # n_w_lt.alias("n_w_lt"),
         # n_z_lt.alias("n_z_lt"),
         # n_w_gt.alias("n_w_gt"),
         # n_z_gt.alias("n_z_gt"),
-        n_w_le.alias("n_w_le"),
-        n_z_le.alias("n_z_le"),
-        n_w_ge.alias("n_w_ge"),
-        n_z_ge.alias("n_z_ge"),
+        # n_w_le.alias("n_w_le"),
+        # n_z_le.alias("n_z_le"),
+        # n_w_ge.alias("n_w_ge"),
+        # n_z_ge.alias("n_z_ge"),
         # sigma_p_hat.alias("sigma_p_hat"),
         e1_cum.alias("E1"),
         fdr_clip.alias("fdr"),
+        alt_e1_cum.alias("E1_lwr"),
+        alt_fdr_clip.alias("fdr_lwr"),
     )
 
     # Step 4: Join block-level FDR estimates back into the full dataset.
