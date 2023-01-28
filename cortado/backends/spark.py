@@ -17,7 +17,7 @@ from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
 
 from wheely.mammoth import PsmDataset as _PsmDataset
 
-from ..utils import fdr_to_qvalue as _fdr_to_qvalue
+from ..utils import select_fdr_from_qvalue_sorted as _fdr_to_qvalue
 
 _logger = _logging.getLogger(__name__)
 

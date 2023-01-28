@@ -5,7 +5,10 @@ Unit tests for `cortado.utils`.
 import numpy as np
 import pandas as pd
 
-from cortado.utils import fdr_to_qvalue
+from cortado.utils import (
+    select_fdr_from_qvalue_sorted,
+    select_fdr_from_qvalue_unsorted,
+)
 
 
 def assert_qvalue_properties(qvals):
@@ -25,7 +28,7 @@ def test_fdr_to_qvalue(spark_session):
     # Test convex propagation of all-zeroes
     fdrs = np.concatenate([np.full(15, 1.0), np.array([0.0])])
     df = spark_session.createDataFrame(pd.DataFrame(fdrs, columns=["fdr"]))
-    res = fdr_to_qvalue(df, fdr_col="fdr")
+    res = select_fdr_from_qvalue_sorted(df, fdr_col="fdr")
     qvals = res.toPandas()["q-value"]
     assert all(qvals == 0.0)
     assert_qvalue_properties(qvals)
@@ -33,7 +36,7 @@ def test_fdr_to_qvalue(spark_session):
     # Test all zeroes
     fdrs = np.zeros(16)
     df = spark_session.createDataFrame(pd.DataFrame(fdrs, columns=["fdr"]))
-    res = fdr_to_qvalue(df, fdr_col="fdr")
+    res = select_fdr_from_qvalue_sorted(df, fdr_col="fdr")
     qvals = res.toPandas()["q-value"]
     assert all(qvals == 0.0)
     assert_qvalue_properties(qvals)
@@ -41,7 +44,60 @@ def test_fdr_to_qvalue(spark_session):
     # Test step-up
     fdrs = np.concatenate([np.zeros(8), np.full(8, 1.0)])
     df = spark_session.createDataFrame(pd.DataFrame(fdrs, columns=["fdr"]))
-    res = fdr_to_qvalue(df, fdr_col="fdr")
+    res = select_fdr_from_qvalue_sorted(df, fdr_col="fdr")
     qvals = res.toPandas()["q-value"]
     np.testing.assert_array_equal(fdrs, qvals)
     assert_qvalue_properties(qvals)
+
+
+def test_fdr_to_qvalue_unsorted(spark_session):
+    """Test convex hull method."""
+
+    # Test convex propagation of all-zeroes
+    fdrs = np.concatenate([np.full(15, 1.0), np.array([0.0])])
+    exp = np.zeros(16)
+    frame = pd.DataFrame(
+        np.array([fdrs, exp, -np.arange(0, len(fdrs))]).T,
+        columns=["fdr", "exp", "score"],
+    )
+    frame = frame.sample(frac=1).reset_index(drop=True)
+    print(frame)
+    df = spark_session.createDataFrame(frame)
+    res = select_fdr_from_qvalue_unsorted(
+        df, fdr_col="fdr", score_col="score"
+    ).toPandas()
+    qvals = res["q-value"]
+    assert_qvalue_properties(qvals)
+    np.testing.assert_array_equal(qvals, res["exp"])
+
+    # Test all zeroes
+    fdrs = np.zeros(16)
+    exp = np.zeros(16)
+    frame = pd.DataFrame(
+        np.array([fdrs, exp, -np.arange(0, len(fdrs))]).T,
+        columns=["fdr", "exp", "score"],
+    )
+    frame = frame.sample(frac=1).reset_index(drop=True)
+    df = spark_session.createDataFrame(frame)
+    res = select_fdr_from_qvalue_unsorted(
+        df, fdr_col="fdr", score_col="score"
+    ).toPandas()
+    qvals = res["q-value"]
+    assert_qvalue_properties(qvals)
+    np.testing.assert_array_equal(qvals, res["exp"])
+
+    # Test step-up
+    fdrs = np.concatenate([np.zeros(8), np.full(8, 1.0)])
+    exp = fdrs
+    frame = pd.DataFrame(
+        np.array([fdrs, exp, -np.arange(0, len(fdrs))]).T,
+        columns=["fdr", "exp", "score"],
+    )
+    frame = frame.sample(frac=1).reset_index(drop=True)
+    df = spark_session.createDataFrame(frame)
+    res = select_fdr_from_qvalue_unsorted(
+        df, fdr_col="fdr", score_col="score"
+    ).toPandas()
+    qvals = res["q-value"]
+    assert_qvalue_properties(qvals)
+    np.testing.assert_array_equal(qvals, res["exp"])

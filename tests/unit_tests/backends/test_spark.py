@@ -8,7 +8,7 @@ import pytest
 
 from cortado.backends.crema import run_crema
 from cortado.backends.spark import compute_mixmax_fdr
-from cortado.utils import fdr_to_qvalue
+from cortado.utils import select_fdr_from_qvalue_sorted
 
 
 # TODO: test pi0 estimation
@@ -44,10 +44,12 @@ def test_spark_mixmax(request, data_fixture, score_col):
     # Compute convex hull
     tgt_fdrs = fdrs.filter(fdrs[data.target_column])
     qvals = (
-        fdr_to_qvalue(tgt_fdrs, "fdr").select(
+        select_fdr_from_qvalue_sorted(tgt_fdrs, "fdr").select(
             "*",
             getattr(
-                fdr_to_qvalue(tgt_fdrs, "fdr_lwr", result_col="q-value_lwr"),
+                select_fdr_from_qvalue_sorted(
+                    tgt_fdrs, "fdr_lwr", result_col="q-value_lwr"
+                ),
                 "q-value_lwr",
             ),
         )
