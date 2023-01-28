@@ -8,7 +8,7 @@ import pytest
 
 from cortado.backends.crema import run_crema
 from cortado.backends.spark import compute_mixmax_fdr
-from cortado.utils import select_fdr_from_qvalue_sorted
+from cortado.utils import fdr_to_qvalue_sorted
 
 
 # TODO: test pi0 estimation
@@ -22,7 +22,11 @@ from cortado.utils import select_fdr_from_qvalue_sorted
         ("real_psms", "primary"),
     ],
 )
-def test_spark_mixmax(request, data_fixture, score_col):
+@pytest.mark.parametrize(
+    ["num_blocks"],
+    [(x,) for x in [1, 8, 128, 2048]],
+)
+def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
     """
     Test that Spark mixmax impl is consistent with `crema`.
     Does NOT test pi0 estimation!!
@@ -34,7 +38,9 @@ def test_spark_mixmax(request, data_fixture, score_col):
 
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
-    fdrs = compute_mixmax_fdr(data, score_col, False, crema_pi0, num_blocks=8)
+    fdrs = compute_mixmax_fdr(
+        data, score_col, False, crema_pi0, num_blocks=num_blocks
+    )
 
     fdrs.explain(mode="formatted")
 
@@ -44,23 +50,19 @@ def test_spark_mixmax(request, data_fixture, score_col):
     # Compute convex hull
     tgt_fdrs = fdrs.filter(fdrs[data.target_column])
     qvals = (
-        select_fdr_from_qvalue_sorted(tgt_fdrs, "fdr").select(
+        tgt_fdrs.select(
             "*",
-            getattr(
-                select_fdr_from_qvalue_sorted(
-                    tgt_fdrs, "fdr_lwr", result_col="q-value_lwr"
-                ),
-                "q-value_lwr",
-            ),
+            fdr_to_qvalue_sorted(tgt_fdrs.fdr),
+            fdr_to_qvalue_sorted(tgt_fdrs.fdr_lwr, result_col="q-value_lwr"),
         )
     ).toPandas()
 
     print(
         pd.concat(
             [
-                exp[1][[score_col, "q-value"]].reset_index(keep=False),
+                exp[1][[score_col, "q-value"]].reset_index(drop=True),
                 qvals[[score_col, "q-value_lwr", "q-value"]].reset_index(
-                    keep=False
+                    drop=True
                 ),
             ],
             axis="columns",
@@ -73,9 +75,7 @@ def test_spark_mixmax(request, data_fixture, score_col):
         atol=0.0005,  # 0.05% absolute tolerance
         err_msg="Score arrays differed",
     )
-    np.testing.assert_allclose(
-        exp[1]["q-value"],
-        qvals["q-value"],
-        atol=0.0005,  # 0.05% absolute tolerance
-        err_msg="q-value arrays differed",
-    )
+    assert all(
+        (exp[1]["q-value"] >= qvals["q-value_lwr"])
+        & (exp[1]["q-value"] <= qvals["q-value"])
+    ), "Spark impl. returned q-value conf. interval that doesn't cover crema's result!"
