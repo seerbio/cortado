@@ -70,9 +70,16 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
 
     # Zip together target PSM info with q-value array. The returned q-values are
     # sorted from worst to best, so they must be reversed to match the frame.
+    # Ideally we could instead join these results to the already-distributed
+    # `score_tgt` frame, but we've already collected that entire frame into driver
+    # memory, so this is much easier.
     result_df = score_tgt_df[tgt].reset_index()
     result_df["q-value"] = _pd.Series(qvals[::-1])
 
     assert "q-value" in result_df.columns
 
-    return (pi0, result_df)
+    result_spark_df = score_tgt.sql_ctx.createDataFrame(
+        result_df, verifySchema=False
+    )
+
+    return (pi0, result_spark_df)
