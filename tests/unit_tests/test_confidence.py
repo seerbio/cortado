@@ -31,7 +31,7 @@ def test_confidence(simple_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"].values
+    qvals = conf[1].toPandas()["q-value"].values
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
@@ -53,10 +53,8 @@ def test_custom_backend(simple_psms: PsmDataset):
         assert score_column == "x", f"Unexpected {score_column=}"
         assert desc == False, f"Unexpected {desc=}"
 
-        return (
-            dataset.data.filter(dataset.targets)
-            .select("*", pyspark.sql.functions.lit(0.5).alias("q-value"))
-            .toPandas()
+        return 1.0, dataset.data.filter(dataset.targets).select(
+            "*", pyspark.sql.functions.lit(0.5).alias("q-value")
         )
 
     conf = assign_confidence(
@@ -69,7 +67,7 @@ def test_custom_backend(simple_psms: PsmDataset):
 
     assert conf is not None
 
-    qvals = conf["q-value"].values
+    qvals = conf[1].toPandas()["q-value"].values
 
     assert all(q == 0.5 for q in qvals), qvals
 
@@ -125,7 +123,8 @@ def test_confidence_peptide_only(multifile_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"]
+    df = conf[1].toPandas()
+    qvals = df["q-value"]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -137,7 +136,7 @@ def test_confidence_peptide_only(multifile_psms: PsmDataset):
     )  # if pi0 is 1, all q-values should be 1
 
     # Assert we only get one q-value per peptide
-    assert conf[1][multifile_psms.peptide_column].nunique() == len(conf[1])
+    assert df[multifile_psms.peptide_column].nunique() == len(df)
 
     # TODO: other assertions
 
@@ -158,7 +157,8 @@ def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"]
+    df = conf[1].toPandas()
+    qvals = df["q-value"]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -170,7 +170,7 @@ def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
     )  # if pi0 is 1, all q-values should be 1
 
     # Assert we get multiple q-values for at least some peptides
-    assert conf[1][multifile_psms.peptide_column].nunique() < len(conf[1])
+    assert df[multifile_psms.peptide_column].nunique() < len(df)
 
     # TODO: other assertions
 
@@ -201,7 +201,7 @@ def test_confidence_real(real_spark_df):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"]
+    qvals = conf[1].toPandas()["q-value"]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -241,7 +241,8 @@ def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"]
+    df = conf[1].toPandas()
+    qvals = df["q-value"]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -253,7 +254,7 @@ def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
     )  # if pi0 is 1, all q-values should be 1
 
     # Assert we only get one q-value per peptide
-    assert conf[1][dset.peptide_column].nunique() == len(conf[1])
+    assert df[dset.peptide_column].nunique() == len(df)
 
     # TODO: other assertions
 
@@ -308,7 +309,8 @@ def test_confidence_peptide_only_multifile_real(
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"]
+    df = conf[1].toPandas()
+    qvals = df["q-value"]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -323,7 +325,7 @@ def test_confidence_peptide_only_multifile_real(
     with pd.option_context(
         "display.max_columns", None, "display.max_colwidth", None
     ):
-        df = conf[1]
+        df = df
         print(
             df[
                 df.duplicated(
@@ -331,9 +333,7 @@ def test_confidence_peptide_only_multifile_real(
                 )
             ]
         )
-    assert conf[1][multifile_real_psms.peptide_column].nunique() == len(
-        conf[1]
-    )
+    assert df[multifile_real_psms.peptide_column].nunique() == len(df)
 
     # TODO: other assertions
 
@@ -354,7 +354,8 @@ def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"]
+    df = conf[1].toPandas()
+    qvals = df["q-value"]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -366,7 +367,7 @@ def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
     )  # if pi0 is 1, all q-values should be 1
 
     # Assert we get multiple q-values for at least some peptides
-    assert conf[1][multifile_real_psms.peptide_column].nunique() < len(conf[1])
+    assert df[multifile_real_psms.peptide_column].nunique() < len(df)
 
     # TODO: other assertions
 
@@ -447,7 +448,7 @@ def test_confidence_ascending(asc_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"].values
+    qvals = conf[1].toPandas()["q-value"].values
 
     assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
@@ -472,7 +473,7 @@ def test_confidence_descending(desc_psms: PsmDataset):
     pi0 = conf[0]
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1]["q-value"].values
+    qvals = conf[1].toPandas()["q-value"].values
 
     assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
