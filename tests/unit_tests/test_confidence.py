@@ -49,7 +49,7 @@ def test_confidence(simple_psms: PsmDataset):
 def test_custom_backend(simple_psms: PsmDataset):
     """Test that we can compute confidence at the PSM level"""
 
-    def custom_backend(dataset, score_column, desc):
+    def custom_backend(dataset: PsmDataset, score_column, desc):
         """Custom impl"""
         assert score_column == "x", f"Unexpected {score_column=}"
         assert desc == False, f"Unexpected {desc=}"
@@ -58,6 +58,12 @@ def test_custom_backend(simple_psms: PsmDataset):
             dataset.data.filter(dataset.targets).select(
                 "*", pyspark.sql.functions.lit(0.5).alias("q-value")
             ),
+            target_column=dataset.target_column,
+            spectrum_columns=dataset.spectrum_columns,
+            score_columns=dataset.score_columns,
+            peptide_column=dataset.peptide_column,
+            protein_column=dataset.protein_column,
+            protein_delim=dataset.protein_delim,
             qvalue_column="q-value",
             pi0=1.0,
         )

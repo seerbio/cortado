@@ -62,27 +62,32 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     # scores to be transformed; it's easiest to do that here.
     score_tgt = data.select(
         [
-            score_column
-            if not desc
-            else (-_col(score_column)).alias(score_column),
+            (_col(score_column) if not desc else (-_col(score_column))).alias(
+                "__score"
+            ),
             tgt_column,
             dataset.peptide_column,
+            *dataset.spectrum_columns,
+            dataset.protein_column,  # suboptimal to collect this with everything else!
+            *{
+                *dataset.score_columns,  # suboptimal to collect this with everything else!
+                score_column,
+            },
         ]
-        + dataset.spectrum_columns
-    ).sort(score_column, ascending=False)
+    ).sort("__score", ascending=False)
 
     # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
     score_tgt_df = score_tgt.toPandas()
 
     # Build transformed arrays that will be passed to the backend
 
-    score = score_tgt_df[score_column].to_numpy()
+    score = score_tgt_df["__score"].to_numpy()
     tgt = score_tgt_df[tgt_column]
 
     # qvalues.py::calculate_mixmax_qval expects target scores
     # and decoy scores to be sorted from worst to best
-    tgt_scores = score_tgt_df[tgt][score_column].to_numpy()[::-1]
-    dec_scores = score_tgt_df[~tgt][score_column].to_numpy()[::-1]
+    tgt_scores = score_tgt_df[tgt]["__score"].to_numpy()[::-1]
+    dec_scores = score_tgt_df[~tgt]["__score"].to_numpy()[::-1]
 
     pi0, qvals = _mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
 
