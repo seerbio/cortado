@@ -2,6 +2,7 @@
 import logging
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from pyspark.sql import SparkSession
@@ -64,6 +65,23 @@ def basic_crux_df():
 
 
 @pytest.fixture
+def multifile_crux_df(basic_crux_df):
+    """Synthesize a dataset with multiple files"""
+
+    file2_df = basic_crux_df.copy()
+    file2_df["file"] = "f2"
+
+    # Shuffle the scores for the second file
+    rand = np.random.RandomState(0)  # use deterministic seed
+    file2_df["x"] = rand.permutation(basic_crux_df["x"].values)
+
+    return pd.concat(
+        [basic_crux_df, file2_df],
+        axis="index",
+    )
+
+
+@pytest.fixture
 def basic_crux_spark_df(spark_session, basic_crux_df):
     """A simple Spark dataframe of PSMs"""
     df = basic_crux_df
@@ -77,6 +95,24 @@ def basic_crux_spark_df(spark_session, basic_crux_df):
 def simple_psms(basic_crux_spark_df):
     return PsmDataset(
         psms=basic_crux_spark_df,
+        target_column="target",
+        spectrum_columns=["scan", "spectrum precursor m/z"],
+        score_columns=["combined p-value", "x"],
+        peptide_column="sequence",
+        protein_column="protein id",
+        protein_delim=",",
+    )
+
+
+@pytest.fixture
+def multifile_psms(spark_session, multifile_crux_df):
+    """PsmDataset containing multiple files"""
+    df = multifile_crux_df
+    df["target"] = df["target/decoy"].replace({"target": True, "decoy": False})
+    df = df.drop(columns="target/decoy")
+
+    return PsmDataset(
+        psms=spark_session.createDataFrame(df),
         target_column="target",
         spectrum_columns=["scan", "spectrum precursor m/z"],
         score_columns=["combined p-value", "x"],
@@ -102,3 +138,109 @@ def real_spark_df(spark_session, real_tsv):
 
     # Compute decoy flag as boolean
     return df.withColumn("target", df.TD == 1)
+
+
+@pytest.fixture
+def real_psms(real_spark_df):
+    """PsmDataset containing real data from a single file"""
+    return PsmDataset(
+        real_spark_df,
+        target_column="target",
+        spectrum_columns=["id"],
+        score_columns=["primary"],
+        peptide_column="sequence",
+        protein_column="protein",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
+def multifile_real_df(spark_session, real_spark_df):
+    """Synthesize a dataset with multiple files from real EncyclopeDIA results"""
+    file1_df = real_spark_df.toPandas()
+    file2_df = file1_df.copy()
+    file2_df["id"] = "DUPE_" + file1_df["id"]
+
+    # Shuffle the scores for the second file
+    rand = np.random.RandomState(0)  # use deterministic seed
+    file2_df["primary"] = rand.permutation(file1_df["primary"].values)
+
+    pdf = pd.concat(
+        [file1_df, file2_df],
+        axis="index",
+    )
+    return spark_session.createDataFrame(pdf)
+
+
+@pytest.fixture
+def multifile_real_psms(multifile_real_df):
+    """PsmDataset containing "real" data from multiple files"""
+    return PsmDataset(
+        multifile_real_df,
+        target_column="target",
+        spectrum_columns=["id"],
+        score_columns=["primary"],
+        peptide_column="sequence",
+        protein_column="protein",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
+def asc_scores():
+    """Array of (score, target) pairs where target scores are, on average, higher"""
+    rand = np.random.RandomState(0)
+
+    return [(s, True) for s in rand.randn(16)] + [
+        (s, False) for s in (rand.randn(16) - 1)
+    ]
+
+
+@pytest.fixture
+def asc_psms(asc_scores, spark_session) -> PsmDataset:
+    """PsmDataset where targets have higher scores than decoys"""
+    df = pd.DataFrame(
+        [
+            {"score": s, "tgt": t, "spec": i, "pep": i, "prot": ""}
+            for (i, (s, t)) in enumerate(asc_scores)
+        ]
+    )
+
+    assert (
+        df[df["tgt"]].mean()["score"] > df[~df["tgt"]].mean()["score"]
+    ), "Scores are not ascending!!"
+
+    return PsmDataset(
+        spark_session.createDataFrame(df),
+        target_column="tgt",
+        spectrum_columns="spec",
+        score_columns="score",
+        peptide_column="pep",
+        protein_column="prot",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
+def desc_psms(asc_scores, spark_session) -> PsmDataset:
+    """PsmDataset where targets have lower scores than decoys"""
+    df = pd.DataFrame(
+        [
+            {"score": -s, "tgt": t, "spec": i, "pep": i, "prot": ""}
+            for (i, (s, t)) in enumerate(asc_scores)
+        ]
+    )
+
+    assert (
+        df[df["tgt"]].mean()["score"] < df[~df["tgt"]].mean()["score"]
+    ), "Scores are not descending!!"
+
+    return PsmDataset(
+        spark_session.createDataFrame(df),
+        target_column="tgt",
+        spectrum_columns="spec",
+        score_columns="score",
+        peptide_column="pep",
+        protein_column="prot",
+        protein_delim=";",
+    )
