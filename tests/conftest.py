@@ -141,6 +141,20 @@ def real_spark_df(spark_session, real_tsv):
 
 
 @pytest.fixture
+def real_psms(real_spark_df):
+    """PsmDataset containing real data from a single file"""
+    return PsmDataset(
+        real_spark_df,
+        target_column="target",
+        spectrum_columns=["id"],
+        score_columns=["primary"],
+        peptide_column="sequence",
+        protein_column="protein",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
 def multifile_real_df(spark_session, real_spark_df):
     """Synthesize a dataset with multiple files from real EncyclopeDIA results"""
     file1_df = real_spark_df.toPandas()

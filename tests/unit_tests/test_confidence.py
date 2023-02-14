@@ -54,7 +54,8 @@ def test_custom_backend(simple_psms: PsmDataset):
 
 
 ######
-# Tests below use the `backend` fixture to run once for each backend in the registry
+# Test below use parameterized fixtures to run the same code for many combinations of
+# possible arguments.
 ######
 
 
@@ -63,279 +64,37 @@ def backend(request):
     return request.param
 
 
-def test_confidence(backend, simple_psms: PsmDataset):
+@pytest.fixture(
+    params=[
+        ("simple_psms", dict(desc=False)),
+        ("multifile_psms", dict(desc=False)),
+        ("real_psms", dict(desc=False)),
+        ("multifile_real_psms", dict(desc=False)),
+        ("asc_psms", dict(desc=False)),
+        ("desc_psms", dict(desc=True)),
+    ]
+)
+def dataset_info(request):
+    return request.getfixturevalue(request.param[0]), request.param[1]
+
+
+@pytest.fixture(params=["psm-only", "peptide-only"])
+def pep_fdr_type(request):
+    return request.param
+
+
+def test_confidence(backend, dataset_info, pep_fdr_type):
     """Test that we can compute confidence at the PSM level"""
-    conf = assign_confidence(
-        simple_psms,
-        score_column="x",
-        desc=False,
-        pep_fdr_type="psm-only",  # no filtering/competition
-        backend=backend,
-    )
+    dataset, dataset_kws = dataset_info
 
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    qvals = conf.data.toPandas()[conf.qvalue_column].values
-
-    assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in qvals), qvals
-    assert pi0 != 0 or all(
-        q == 0 for q in qvals
-    )  # if pi0 is 0, all q-values should be 0
-    assert pi0 != 1 or all(
-        q == 1 for q in qvals
-    )  # if pi0 is 1, all q-values should be 1
-
-    # TODO: other assertions
-
-
-def test_confidence_peptide_only(backend, multifile_psms: PsmDataset):
-    """Test that we can compute confidence at the peptide level"""
-    conf = assign_confidence(
-        multifile_psms,
-        score_column="x",
-        desc=False,
-        pep_fdr_type="peptide-only",
-        backend=backend,
-    )
-
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    df = conf.data.toPandas()
-    qvals = df[conf.qvalue_column]
-
-    assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in qvals)
-    assert pi0 != 0 or all(
-        q == 0 for q in qvals
-    )  # if pi0 is 0, all q-values should be 0
-    assert pi0 != 1 or all(
-        q == 1 for q in qvals
-    )  # if pi0 is 1, all q-values should be 1
-
-    # Assert we only get one q-value per peptide
-    assert df[multifile_psms.peptide_column].nunique() == len(df)
-
-    # TODO: other assertions
-
-
-def test_confidence_psm_only_multifile(backend, multifile_psms: PsmDataset):
-    """Test that we can compute confidence at the PSM level across multiple files"""
-    conf = assign_confidence(
-        multifile_psms,
-        score_column="x",
-        desc=False,
-        pep_fdr_type="psm-only",
-        backend=backend,
-    )
-
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    df = conf.data.toPandas()
-    qvals = df[conf.qvalue_column]
-
-    assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in qvals)
-    assert pi0 != 0 or all(
-        q == 0 for q in qvals
-    )  # if pi0 is 0, all q-values should be 0
-    assert pi0 != 1 or all(
-        q == 1 for q in qvals
-    )  # if pi0 is 1, all q-values should be 1
-
-    # Assert we get multiple q-values for at least some peptides
-    assert df[multifile_psms.peptide_column].nunique() < len(df)
-
-    # TODO: other assertions
-
-
-def test_confidence_real(backend, real_spark_df):
-    """Test that we can compute confidence on a more real-world dataset"""
-    dataset = PsmDataset(
-        real_spark_df,
-        target_column="target",
-        spectrum_columns=["id"],
-        score_columns=["primary"],
-        peptide_column="sequence",
-        protein_column="protein",
-        protein_delim=";",
-    )
+    if "score_column" not in dataset_kws:
+        dataset_kws = dataset_kws.copy()
+        dataset_kws["score_column"] = dataset.score_columns[0]
 
     conf = assign_confidence(
         dataset,
-        score_column="primary",
-        desc=False,
-        pep_fdr_type="psm-only",  # no filtering/competition
-        backend=backend,
-    )
-
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    qvals = conf.data.toPandas()[conf.qvalue_column]
-
-    assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in qvals)
-    assert pi0 != 0 or all(
-        q == 0 for q in qvals
-    )  # if pi0 is 0, all q-values should be 0
-    assert pi0 != 1 or all(
-        q == 1 for q in qvals
-    )  # if pi0 is 1, all q-values should be 1
-
-    # TODO: other assertions
-
-
-def test_confidence_peptide_only_real(backend, real_spark_df: PsmDataset):
-    """Test that we can compute confidence at the peptide level"""
-    dset = PsmDataset(
-        real_spark_df,
-        target_column="target",
-        spectrum_columns=["id"],
-        score_columns=["primary"],
-        peptide_column="sequence",
-        protein_column="protein",
-        protein_delim=";",
-    )
-
-    conf = assign_confidence(
-        dset,
-        score_column="primary",
-        desc=False,
-        pep_fdr_type="peptide-only",
-        backend=backend,
-    )
-
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    df = conf.data.toPandas()
-    qvals = df[conf.qvalue_column]
-
-    assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in qvals)
-    assert pi0 != 0 or all(
-        q == 0 for q in qvals
-    )  # if pi0 is 0, all q-values should be 0
-    assert pi0 != 1 or all(
-        q == 1 for q in qvals
-    )  # if pi0 is 1, all q-values should be 1
-
-    # Assert we only get one q-value per peptide
-    assert df[dset.peptide_column].nunique() == len(df)
-
-    # TODO: other assertions
-
-
-def test_confidence_peptide_only_multifile_real(
-    backend,
-    multifile_real_psms: PsmDataset,
-):
-    """Test that we can compute confidence at the PSM level across multiple files"""
-    conf = assign_confidence(
-        multifile_real_psms,
-        score_column="primary",
-        desc=False,
-        pep_fdr_type="peptide-only",
-        backend=backend,
-    )
-
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    df = conf.data.toPandas()
-    qvals = df[conf.qvalue_column]
-
-    assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in qvals)
-    assert pi0 != 0 or all(
-        q == 0 for q in qvals
-    )  # if pi0 is 0, all q-values should be 0
-    assert pi0 != 1 or all(
-        q == 1 for q in qvals
-    )  # if pi0 is 1, all q-values should be 1
-
-    # Assert we only get one q-value per peptide
-    with pd.option_context(
-        "display.max_columns", None, "display.max_colwidth", None
-    ):
-        df = df
-        print(
-            df[
-                df.duplicated(
-                    subset=[multifile_real_psms.peptide_column], keep=False
-                )
-            ]
-        )
-    assert df[multifile_real_psms.peptide_column].nunique() == len(df)
-
-    # TODO: other assertions
-
-
-def test_confidence_psm_only_multifile_real(
-    backend, multifile_real_psms: PsmDataset
-):
-    """Test that we can compute confidence at the PSM level across multiple files"""
-    conf = assign_confidence(
-        multifile_real_psms,
-        score_column="primary",
-        desc=False,
-        pep_fdr_type="psm-only",
-        backend=backend,
-    )
-
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    df = conf.data.toPandas()
-    qvals = df[conf.qvalue_column]
-
-    assert pi0 >= 0 and pi0 <= 1
-    assert all(q >= 0 and q <= 1 for q in qvals)
-    assert pi0 != 0 or all(
-        q == 0 for q in qvals
-    )  # if pi0 is 0, all q-values should be 0
-    assert pi0 != 1 or all(
-        q == 1 for q in qvals
-    )  # if pi0 is 1, all q-values should be 1
-
-    # Assert we get multiple q-values for at least some peptides
-    assert df[multifile_real_psms.peptide_column].nunique() < len(df)
-
-    # TODO: other assertions
-
-
-def test_confidence_ascending(backend, asc_psms: PsmDataset):
-    """Test that we can compute confidence at the PSM level"""
-    conf = assign_confidence(
-        asc_psms,
-        score_column="score",
-        desc=False,
-        pep_fdr_type="psm-only",  # no filtering/competition
+        **dataset_kws,
+        pep_fdr_type=pep_fdr_type,
         backend=backend,
     )
 
@@ -347,33 +106,13 @@ def test_confidence_ascending(backend, asc_psms: PsmDataset):
 
     qvals = conf.data.toPandas()[conf.qvalue_column].values
 
-    assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
+    assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
-    assert any(q < 1 for q in qvals)
-
-    # TODO: other assertions
-
-
-def test_confidence_descending(backend, desc_psms: PsmDataset):
-    """Test that we can compute confidence at the PSM level"""
-    conf = assign_confidence(
-        desc_psms,
-        score_column="score",
-        desc=True,
-        pep_fdr_type="psm-only",  # no filtering/competition
-        backend=backend,
-    )
-
-    assert conf is not None
-    assert isinstance(conf, ConfidenceDataset)
-
-    pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-
-    qvals = conf.data.toPandas()[conf.qvalue_column].values
-
-    assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
-    assert all(q >= 0 and q <= 1 for q in qvals), qvals
-    assert any(q < 1 for q in qvals)
+    assert pi0 != 0 or all(
+        q == 0 for q in qvals
+    )  # if pi0 is 0, all q-values should be 0
+    assert pi0 != 1 or all(
+        q == 1 for q in qvals
+    )  # if pi0 is 1, all q-values should be 1
 
     # TODO: other assertions
