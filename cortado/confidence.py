@@ -9,7 +9,7 @@ Example usage:
 >>> pi0, qvals = assign_confidence(ds, "primary", desc=False)
 >>> print(f"pi0={100*pi0:.2f}%")
 pi0=36.74%
->>> qvals[["primary", "sequence", "q-value"]]
+>>> qvals.toPandas()[["primary", "sequence", "q-value"]]
        primary                                           sequence   q-value
 0    43.783160                             -.LSLEGDHSTPPSAYGSVK.-  0.000000
 1    41.212322                           -.NGPLEVAGAAVSAGHGLPAK.-  0.000000
@@ -56,7 +56,7 @@ def assign_confidence(
         The score by which to rank the PSMs for confidence estimation.
     desc: bool
         False if higher scores are better, True if lower scores are better.
-    pep_fdr_type : {"psm-only","peptide-only",psm-peptide"}, optional
+    pep_fdr_type : {"psm-only", "peptide-only"}, optional
         The method to use when calculating peptide level confidence estimates.
     backend : {"crema"}, optional
         The underlying implementation, either a function taking `(psm_dataset, score_column, desc)`
@@ -65,9 +65,10 @@ def assign_confidence(
 
     Returns
     -------
-    Confidence object or List of Confidence objects
-        The confidence estimates for each PsmDataset. Note the result type is currently determined
-        by the backend implementation!
+    pi0: float
+        The estimated proportion of incorrect targets in the dataset.
+    data: pyspark.sql.DataFrame
+        A containing input PSM information and a `q-value` column.
     """
     psms = listify(psms)
     confs = []
