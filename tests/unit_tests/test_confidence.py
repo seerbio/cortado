@@ -9,7 +9,7 @@ import pyspark.sql.functions
 import pytest
 
 from cortado import assign_confidence
-from wheely.mammoth import PsmDataset
+from wheely.mammoth import PsmDataset, ConfidenceDataset
 
 
 _logger = logging.getLogger(__name__)
@@ -27,11 +27,12 @@ def test_confidence(simple_psms: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1].toPandas()["q-value"].values
+    qvals = conf.data.toPandas()[conf.qvalue_column].values
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
@@ -53,8 +54,12 @@ def test_custom_backend(simple_psms: PsmDataset):
         assert score_column == "x", f"Unexpected {score_column=}"
         assert desc == False, f"Unexpected {desc=}"
 
-        return 1.0, dataset.data.filter(dataset.targets).select(
-            "*", pyspark.sql.functions.lit(0.5).alias("q-value")
+        return ConfidenceDataset(
+            dataset.data.filter(dataset.targets).select(
+                "*", pyspark.sql.functions.lit(0.5).alias("q-value")
+            ),
+            qvalue_column="q-value",
+            pi0=1.0,
         )
 
     conf = assign_confidence(
@@ -66,8 +71,9 @@ def test_custom_backend(simple_psms: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    qvals = conf[1].toPandas()["q-value"].values
+    qvals = conf.data.toPandas()[conf.qvalue_column].values
 
     assert all(q == 0.5 for q in qvals), qvals
 
@@ -119,12 +125,13 @@ def test_confidence_peptide_only(multifile_psms: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    df = conf[1].toPandas()
-    qvals = df["q-value"]
+    df = conf.data.toPandas()
+    qvals = df[conf.qvalue_column]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -153,12 +160,13 @@ def test_confidence_psm_only_multifile(multifile_psms: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    df = conf[1].toPandas()
-    qvals = df["q-value"]
+    df = conf.data.toPandas()
+    qvals = df[conf.qvalue_column]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -197,11 +205,12 @@ def test_confidence_real(real_spark_df):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1].toPandas()["q-value"]
+    qvals = conf.data.toPandas()[conf.qvalue_column]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -237,12 +246,13 @@ def test_confidence_peptide_only_real(real_spark_df: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    df = conf[1].toPandas()
-    qvals = df["q-value"]
+    df = conf.data.toPandas()
+    qvals = df[conf.qvalue_column]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -305,12 +315,13 @@ def test_confidence_peptide_only_multifile_real(
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    df = conf[1].toPandas()
-    qvals = df["q-value"]
+    df = conf.data.toPandas()
+    qvals = df[conf.qvalue_column]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -350,12 +361,13 @@ def test_confidence_psm_only_multifile_real(multifile_real_psms: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    df = conf[1].toPandas()
-    qvals = df["q-value"]
+    df = conf.data.toPandas()
+    qvals = df[conf.qvalue_column]
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals)
@@ -444,11 +456,12 @@ def test_confidence_ascending(asc_psms: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1].toPandas()["q-value"].values
+    qvals = conf.data.toPandas()[conf.qvalue_column].values
 
     assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
@@ -469,11 +482,12 @@ def test_confidence_descending(desc_psms: PsmDataset):
     )
 
     assert conf is not None
+    assert isinstance(conf, ConfidenceDataset)
 
-    pi0 = conf[0]
+    pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf[1].toPandas()["q-value"].values
+    qvals = conf.data.toPandas()[conf.qvalue_column].values
 
     assert pi0 >= 0 and pi0 < 1  # open ended; disallow 1 (wrong direction?)
     assert all(q >= 0 and q <= 1 for q in qvals), qvals

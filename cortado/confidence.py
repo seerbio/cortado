@@ -65,10 +65,7 @@ def assign_confidence(
 
     Returns
     -------
-    pi0: float
-        The estimated proportion of incorrect targets in the dataset.
-    data: pyspark.sql.DataFrame
-        A containing input PSM information and a `q-value` column.
+    :py:class:`wheely.mammoth.ConfidenceDataset`
     """
     psms = listify(psms)
     confs = []
