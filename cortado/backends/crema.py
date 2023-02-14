@@ -7,6 +7,7 @@ import pandas as _pd
 from pyspark.sql.functions import col as _col
 
 from crema.qvalues import mixmax as _mixmax
+from wheely.mammoth import ConfidenceDataset as _ConfidenceDataset
 from wheely.mammoth import PsmDataset as _PsmDataset
 
 _logger = _logging.getLogger(__name__)
@@ -20,7 +21,7 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     ----------
     dataset: PsmDataset
         The set of PSMs whose confidence will be estimated.
-    score_column: str, Column
+    score_column: str
         The column that will be used to order PSMs.
     desc: bool, optional
         True if lower scores indicate higher-quality PSMs.
@@ -103,4 +104,14 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
         result_df, verifySchema=False
     )
 
-    return (pi0, result_spark_df)
+    return _ConfidenceDataset(
+        result_spark_df,
+        target_column=dataset.target_column,
+        score_columns=list({*dataset.score_columns, score_column}),
+        spectrum_columns=dataset.spectrum_columns,
+        peptide_column=dataset.peptide_column,
+        protein_column=dataset.protein_column,
+        protein_delim=dataset.protein_delim,
+        qvalue_column="q-value",
+        pi0=pi0,
+    )
