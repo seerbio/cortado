@@ -13,6 +13,27 @@ _logger = _logging.getLogger(__name__)
 
 
 def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
+    """
+    Estimate FDR by collecting results on a single node and running `crema`.
+
+    Parameters
+    ----------
+    dataset: PsmDataset
+        The set of PSMs whose confidence will be estimated.
+    score_column: str, Column
+        The column that will be used to order PSMs.
+    desc: bool, optional
+        True if lower scores indicate higher-quality PSMs.
+    method: {"mixmax"}, optional
+        The Crema implementation used to estimate FDR. Currently only `mixmax` is supported.
+
+    Returns
+    -------
+    pi0: float
+        The estimated proportion of incorrect targets in the dataset.
+    data: pyspark.sql.DataFrame
+        A containing input PSM information and a `q-value` column.
+    """
     method = kwargs.pop("method", "mixmax")
 
     assert (
