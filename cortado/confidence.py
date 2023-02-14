@@ -6,10 +6,10 @@ Example usage:
 >>> from cortado import assign_confidence
 >>> from wheely.mammoth.parsers import read_encyclopedia_features
 >>> ds = read_encyclopedia_features("data/*.features.txt")
->>> pi0, qvals = assign_confidence(ds, "primary", desc=False)
->>> print(f"pi0={100*pi0:.2f}%")
+>>> conf = assign_confidence(ds, "primary", desc=False)
+>>> print(f"pi0={100*conf.pi0:.2f}%")
 pi0=36.74%
->>> qvals.toPandas()[["primary", "sequence", "q-value"]]
+>>> conf.data.toPandas()[["primary", "sequence", "q-value"]]
        primary                                           sequence   q-value
 0    43.783160                             -.LSLEGDHSTPPSAYGSVK.-  0.000000
 1    41.212322                           -.NGPLEVAGAAVSAGHGLPAK.-  0.000000
