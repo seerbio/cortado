@@ -105,7 +105,7 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
 
     assert "q-value" in result_df.columns
 
-    result_spark_df = score_tgt.sql_ctx.createDataFrame(
+    result_spark_df = score_tgt.sparkSession.createDataFrame(
         result_df, verifySchema=False
     )
 
