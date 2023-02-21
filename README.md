@@ -42,10 +42,10 @@ You can then compute _q_-values using the `assign_confidence` function:
 
 ```pycon
 >>> from cortado import assign_confidence
->>> pi0, qvals = assign_confidence(ds, "primary", desc=False)
->>> print(f"pi0={100*pi0:.2f}%")
+>>> conf = assign_confidence(ds, "primary", desc=False)
+>>> print(f"pi0={100*conf.pi0:.2f}%")
 pi0=36.74%
->>> qvals[["primary", "sequence", "q-value"]]
+>>> conf.data.toPandas()[["primary", "sequence", "q-value"]]
        primary                                           sequence   q-value
 0    43.783160                             -.LSLEGDHSTPPSAYGSVK.-  0.000000
 1    41.212322                           -.NGPLEVAGAAVSAGHGLPAK.-  0.000000

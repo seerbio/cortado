@@ -7,12 +7,34 @@ import pandas as _pd
 from pyspark.sql.functions import col as _col
 
 from crema.qvalues import mixmax as _mixmax
+from wheely.mammoth import ConfidenceDataset as _ConfidenceDataset
 from wheely.mammoth import PsmDataset as _PsmDataset
 
 _logger = _logging.getLogger(__name__)
 
 
 def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
+    """
+    Estimate FDR by collecting results on a single node and running `crema`.
+
+    Parameters
+    ----------
+    dataset: PsmDataset
+        The set of PSMs whose confidence will be estimated.
+    score_column: str
+        The column that will be used to order PSMs.
+    desc: bool, optional
+        True if lower scores indicate higher-quality PSMs.
+    method: {"mixmax"}, optional
+        The Crema implementation used to estimate FDR. Currently only `mixmax` is supported.
+
+    Returns
+    -------
+    pi0: float
+        The estimated proportion of incorrect targets in the dataset.
+    data: pyspark.sql.DataFrame
+        A containing input PSM information and a `q-value` column.
+    """
     method = kwargs.pop("method", "mixmax")
 
     assert (
@@ -40,27 +62,32 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     # scores to be transformed; it's easiest to do that here.
     score_tgt = data.select(
         [
-            score_column
-            if not desc
-            else (-_col(score_column)).alias(score_column),
+            (_col(score_column) if not desc else (-_col(score_column))).alias(
+                "__score"
+            ),
             tgt_column,
             dataset.peptide_column,
+            *dataset.spectrum_columns,
+            dataset.protein_column,  # suboptimal to collect this with everything else!
+            *{
+                *dataset.score_columns,  # suboptimal to collect this with everything else!
+                score_column,
+            },
         ]
-        + dataset.spectrum_columns
-    ).sort(score_column, ascending=False)
+    ).sort("__score", ascending=False)
 
     # Now collect the data into a local frame, which will be entirely stored in _driver memory_!
     score_tgt_df = score_tgt.toPandas()
 
     # Build transformed arrays that will be passed to the backend
 
-    score = score_tgt_df[score_column].to_numpy()
+    score = score_tgt_df["__score"].to_numpy()
     tgt = score_tgt_df[tgt_column]
 
     # qvalues.py::calculate_mixmax_qval expects target scores
     # and decoy scores to be sorted from worst to best
-    tgt_scores = score_tgt_df[tgt][score_column].to_numpy()[::-1]
-    dec_scores = score_tgt_df[~tgt][score_column].to_numpy()[::-1]
+    tgt_scores = score_tgt_df[tgt]["__score"].to_numpy()[::-1]
+    dec_scores = score_tgt_df[~tgt]["__score"].to_numpy()[::-1]
 
     pi0, qvals = _mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
 
@@ -70,9 +97,26 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
 
     # Zip together target PSM info with q-value array. The returned q-values are
     # sorted from worst to best, so they must be reversed to match the frame.
+    # Ideally we could instead join these results to the already-distributed
+    # `score_tgt` frame, but we've already collected that entire frame into driver
+    # memory, so this is much easier.
     result_df = score_tgt_df[tgt].reset_index()
     result_df["q-value"] = _pd.Series(qvals[::-1])
 
     assert "q-value" in result_df.columns
 
-    return (pi0, result_df)
+    result_spark_df = score_tgt.sparkSession.createDataFrame(
+        result_df, verifySchema=False
+    )
+
+    return _ConfidenceDataset(
+        result_spark_df,
+        target_column=dataset.target_column,
+        score_columns=list({*dataset.score_columns, score_column}),
+        spectrum_columns=dataset.spectrum_columns,
+        peptide_column=dataset.peptide_column,
+        protein_column=dataset.protein_column,
+        protein_delim=dataset.protein_delim,
+        qvalue_column="q-value",
+        pi0=pi0,
+    )
