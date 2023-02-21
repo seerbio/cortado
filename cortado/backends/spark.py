@@ -69,9 +69,16 @@ def run_mixmax(
 
     assert "q-value" in qval_df.columns
 
-    return (
-        pi0,
-        qval_df.toPandas(),  # TODO: return native Spark
+    return _ConfidenceDataset(
+        qval_df,
+        pi0=pi0,
+        qvalue_column="q-value",
+        target_column=dataset.target_column,
+        spectrum_columns=dataset.spectrum_columns,
+        score_columns=dataset.score_columns,
+        peptide_column=dataset.peptide_column,
+        protein_column=dataset.protein_column,
+        protein_delim=dataset.protein_delim,
     )
 
 
