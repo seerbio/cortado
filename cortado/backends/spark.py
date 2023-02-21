@@ -20,7 +20,7 @@ from wheely.mammoth import (
     ConfidenceDataset as _ConfidenceDataset,
 )
 
-from ..utils import select_fdr_from_qvalue_sorted as _fdr_to_qvalue
+from ..utils import fdr_to_qvalue_unsorted as _fdr_to_qvalue
 
 _logger = _logging.getLogger(__name__)
 
@@ -61,10 +61,23 @@ def run_mixmax(
     else:
         fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0, **kwargs)
 
+    # Compute convex hulls to convert (instant) FDR to q-value
     qval_df: _PsDataframe = (
-        _fdr_to_qvalue(fdrs, "fdr")
+        fdrs.select(
+            "*",
+            _fdr_to_qvalue(
+                _fns.col("fdr"),
+                score_col=_fns.col(score_column),
+                result_col="q-value",
+            ),
+            _fdr_to_qvalue(
+                _fns.col("fdr_lwr"),
+                score_col=_fns.col(score_column),
+                result_col="q-value_lwr",
+            ),
+        )
         .filter(_fns.col(dataset.target_column))
-        .drop("fdr")
+        .drop("fdr", "fdr_lwr")
     )
 
     assert "q-value" in qval_df.columns
@@ -133,6 +146,8 @@ def compute_mixmax_fdr(
     # Z == decoy score vector
 
     # Step 0: Roll up to blocks
+
+    assert num_blocks and num_blocks > 1, f"Invalid {num_blocks=}"
 
     # Compute block IDs
     disc = _QuantileDiscretizer(
@@ -298,7 +313,8 @@ def compute_mixmax_fdr(
         how="left",
     )
 
-    return join_data.sort(
-        score_column if desc else score_column.desc(),
-        dataset.targets,
-    )
+    return join_data
+    # return join_data.sort(
+    #     score_column if desc else score_column.desc(),
+    #     dataset.targets,
+    # )

@@ -10,7 +10,7 @@ from pyspark.sql import functions as fn
 
 from cortado.backends.crema import run_crema
 from cortado.backends.spark import compute_mixmax_fdr
-from cortado.utils import fdr_to_qvalue_sorted
+from cortado.utils import fdr_to_qvalue_unsorted
 
 
 # TODO: test pi0 estimation
@@ -53,8 +53,16 @@ def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
     qvals = (
         fdrs.select(
             "*",
-            fdr_to_qvalue_sorted(fn.col("fdr"), result_col="q-value"),
-            fdr_to_qvalue_sorted(fn.col("fdr_lwr"), result_col="q-value_lwr"),
+            fdr_to_qvalue_unsorted(
+                fn.col("fdr"),
+                score_col=fn.col(score_col),
+                result_col="q-value",
+            ),
+            fdr_to_qvalue_unsorted(
+                fn.col("fdr_lwr"),
+                score_col=fn.col(score_col),
+                result_col="q-value_lwr",
+            ),
         )
         .filter(fn.col(data.target_column))
         .toPandas()
