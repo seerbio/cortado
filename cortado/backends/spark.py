@@ -15,7 +15,10 @@ from pyspark.sql import functions as _fns
 
 from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
 
-from wheely.mammoth import PsmDataset as _PsmDataset
+from wheely.mammoth import (
+    PsmDataset as _PsmDataset,
+    ConfidenceDataset as _ConfidenceDataset,
+)
 
 from ..utils import select_fdr_from_qvalue_sorted as _fdr_to_qvalue
 
@@ -24,7 +27,9 @@ _logger = _logging.getLogger(__name__)
 _mixmax = "mixmax"
 
 
-def run_spark(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
+def run_spark(
+    dataset: _PsmDataset, score_column: str, desc=False, **kwargs
+) -> _ConfidenceDataset:
     """
     Estimate FDR with a native Spark implementation.
     """
@@ -43,7 +48,7 @@ def run_mixmax(
     score_column: _Union[str, _Col],
     desc: bool = False,
     **kwargs,
-):
+) -> _ConfidenceDataset:
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
     direction.

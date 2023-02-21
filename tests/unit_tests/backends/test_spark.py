@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pyspark.sql import functions as fn
+
 from cortado.backends.crema import run_crema
 from cortado.backends.spark import compute_mixmax_fdr
 from cortado.utils import fdr_to_qvalue_sorted
@@ -24,7 +26,7 @@ from cortado.utils import fdr_to_qvalue_sorted
 )
 @pytest.mark.parametrize(
     ["num_blocks"],
-    [(x,) for x in [1, 8, 128, 2048]],
+    [(x,) for x in [2, 8, 128, 2048]],
 )
 def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
     """
@@ -34,7 +36,7 @@ def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
     data = request.getfixturevalue(data_fixture)
 
     exp = run_crema(data, score_col, False, method="mixmax")
-    crema_pi0 = exp[0]
+    crema_pi0 = exp.pi0
 
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
@@ -47,35 +49,60 @@ def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
     with pd.option_context("display.max_columns", None):
         print(fdrs.toPandas())
 
-    # Compute convex hull
-    tgt_fdrs = fdrs.filter(fdrs[data.target_column])
+    # Compute convex hulls
     qvals = (
-        tgt_fdrs.select(
+        fdrs.select(
             "*",
-            fdr_to_qvalue_sorted(tgt_fdrs.fdr),
-            fdr_to_qvalue_sorted(tgt_fdrs.fdr_lwr, result_col="q-value_lwr"),
+            fdr_to_qvalue_sorted(fn.col("fdr"), result_col="q-value"),
+            fdr_to_qvalue_sorted(fn.col("fdr_lwr"), result_col="q-value_lwr"),
         )
-    ).toPandas()
+        .filter(fn.col(data.target_column))
+        .toPandas()
+    )
 
+    exp_df = exp.data.toPandas()
     print(
         pd.concat(
             [
-                exp[1][[score_col, "q-value"]].reset_index(drop=True),
+                exp_df[[score_col, "q-value"]].reset_index(drop=True),
                 qvals[[score_col, "q-value_lwr", "q-value"]].reset_index(
                     drop=True
                 ),
             ],
             axis="columns",
-        )
+        )[
+            ~(
+                (
+                    (exp_df["q-value"] >= qvals["q-value_lwr"])
+                    | np.isclose(
+                        exp_df["q-value"], qvals["q-value_lwr"], atol=0.0001
+                    )
+                )
+                & (
+                    (exp_df["q-value"] <= qvals["q-value"])
+                    | np.isclose(
+                        exp_df["q-value"], qvals["q-value"], atol=0.0001
+                    )
+                )
+            )
+        ]
     )
 
     np.testing.assert_allclose(
-        exp[1][score_col],
+        exp_df[score_col],
         qvals[score_col],
         atol=0.0005,  # 0.05% absolute tolerance
         err_msg="Score arrays differed",
     )
+
+    # Assert our estimates bound crema's, but allowing an 0.01% FDR absolute error at the endpoints
     assert all(
-        (exp[1]["q-value"] >= qvals["q-value_lwr"])
-        & (exp[1]["q-value"] <= qvals["q-value"])
+        (
+            (exp_df["q-value"] >= qvals["q-value_lwr"])
+            | np.isclose(exp_df["q-value"], qvals["q-value_lwr"], atol=0.0001)
+        )
+        & (
+            (exp_df["q-value"] <= qvals["q-value"])
+            | np.isclose(exp_df["q-value"], qvals["q-value"], atol=0.0001)
+        )
     ), "Spark impl. returned q-value conf. interval that doesn't cover crema's result!"

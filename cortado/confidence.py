@@ -27,11 +27,12 @@ pi0=36.74%
 ```
 """
 import logging
+from typing import Iterable as _Iterable, Union as _Union
 
 import pyspark.sql
 
 from crema.utils import listify
-from wheely.mammoth import PsmDataset
+from wheely.mammoth import PsmDataset, ConfidenceDataset as _ConfidenceDataset
 
 from .backends import get_backend as _get_backend
 
@@ -45,7 +46,7 @@ def assign_confidence(
     pep_fdr_type="peptide-only",
     backend="crema",
     **backend_kwargs,
-):
+) -> _Union[_ConfidenceDataset, _Iterable[_ConfidenceDataset]]:
     """Assign confidence estimates to one or more collections of peptide-spectrum matches.
 
     Parameters
@@ -93,7 +94,7 @@ def _assign_confidence(
     pep_fdr_type,
     backend,
     **backend_kwargs,
-):
+) -> _ConfidenceDataset:
     """
     Compute confidence estimates for a single dataset by querying appropriate data,
     then invoking the backend implementation.
