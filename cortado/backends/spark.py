@@ -62,22 +62,8 @@ def run_mixmax(
         fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0, **kwargs)
 
     # Compute convex hulls to convert (instant) FDR to q-value
-    qval_df: _PsDataframe = (
-        fdrs.select(
-            "*",
-            _fdr_to_qvalue(
-                _fns.col("fdr"),
-                score_col=_fns.col(score_column),
-                result_col="q-value",
-            ),
-            _fdr_to_qvalue(
-                _fns.col("fdr_lwr"),
-                score_col=_fns.col(score_column),
-                result_col="q-value_lwr",
-            ),
-        )
-        .filter(_fns.col(dataset.target_column))
-        .drop("fdr", "fdr_lwr")
+    qval_df: _PsDataframe = fdr_bounds_to_qvalues(
+        fdrs, score_column, dataset.target_column
     )
 
     assert "q-value" in qval_df.columns
@@ -92,6 +78,36 @@ def run_mixmax(
         peptide_column=dataset.peptide_column,
         protein_column=dataset.protein_column,
         protein_delim=dataset.protein_delim,
+    )
+
+
+def fdr_bounds_to_qvalues(
+    fdrs: _PsDataframe,
+    score_column: _Union[str, _Col],
+    target_column: _Union[str, _Col],
+) -> _PsDataframe:
+    if not isinstance(score_column, _Col):
+        score_column = _fns.col(score_column)
+
+    if not isinstance(target_column, _Col):
+        target_column = _fns.col(target_column)
+
+    return (
+        fdrs.select(
+            "*",
+            _fdr_to_qvalue(
+                _fns.col("fdr"),
+                score_col=score_column,
+                result_col="q-value",
+            ),
+            _fdr_to_qvalue(
+                _fns.col("fdr_lwr"),
+                score_col=score_column,
+                result_col="q-value_lwr",
+            ),
+        )
+        .filter(target_column)
+        .drop("fdr", "fdr_lwr")
     )
 
 
