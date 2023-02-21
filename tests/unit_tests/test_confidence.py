@@ -104,7 +104,8 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf.data.toPandas()[conf.qvalue_column].values
+    data = conf.data.toPandas()
+    qvals = data[conf.qvalue_column].values
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
@@ -121,21 +122,21 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
             "display.max_columns", None, "display.max_colwidth", None
         ):
             print(
-                qvals[
-                    qvals.duplicated(
+                data[
+                    data.duplicated(
                         subset=[dataset.peptide_column], keep=False
                     )
                 ]
             )
-        assert qvals[dataset.peptide_column].nunique() == len(qvals)
+        assert data[dataset.peptide_column].nunique() == len(data)
     elif pep_fdr_type == "psm-only":
-        df = dataset.toPandas()
+        df = dataset.data.toPandas()
         if df[dataset.peptide_column].nunique() == len(df):
             # No duplicate peptides in input
-            assert qvals[dataset.peptide_column].nunique() == len(qvals)
+            assert data[dataset.peptide_column].nunique() == len(data)
         else:
             # Some peptides were duplicated in input
             # Assert we get multiple q-values for at least some peptides
-            assert qvals[dataset.peptide_column].nunique() < len(qvals)
+            assert data[dataset.peptide_column].nunique() < len(data)
 
     # TODO: other assertions
