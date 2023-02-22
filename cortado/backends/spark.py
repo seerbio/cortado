@@ -173,7 +173,7 @@ def compute_mixmax_fdr(
     ).fit(dataset.data)
     data = disc.transform(
         dataset.data
-    )  # .cache()  # this should be efficiently parallelized
+    )  # this should be efficiently parallelized
 
     # ...and compute block-level stats within each partition. This will reduce the dataset
     # size for the next operation (grouping), provided that there are more rows per partition
