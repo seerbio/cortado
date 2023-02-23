@@ -9,7 +9,10 @@ import pytest
 from pyspark.sql import functions as fn
 
 from cortado.backends.crema import run_crema
-from cortado.backends.spark import compute_mixmax_fdr, fdr_bounds_to_qvalues
+from cortado.backends.spark import (
+    compute_mixmax_fdr_spark_blocking,
+    fdr_bounds_to_qvalues,
+)
 
 
 # TODO: test pi0 estimation
@@ -39,7 +42,7 @@ def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
 
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
-    fdrs = compute_mixmax_fdr(
+    fdrs = compute_mixmax_fdr_spark_blocking(
         data, score_col, False, crema_pi0, num_blocks=num_blocks
     )
 

@@ -41,12 +41,12 @@ def run_spark_blocking(
             f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
         )
 
-    return run_mixmax_blocking(
+    return run_mixmax_spark_blocking(
         dataset, score_column=score_column, desc=desc, **kwargs
     )
 
 
-def run_mixmax_blocking(
+def run_mixmax_spark_blocking(
     dataset: _PsmDataset,
     score_column: _Union[str, _Col],
     desc: bool = False,
@@ -62,7 +62,7 @@ def run_mixmax_blocking(
         # Singular case: all targets are false, all FDRs/q-values are 1.0
         fdrs = dataset.data.withColumn("fdr", _fns.lit(1.0))
     else:
-        fdrs = compute_mixmax_fdr_blocking(
+        fdrs = compute_mixmax_fdr_spark_blocking(
             dataset, score_column, desc, pi0, **kwargs
         )
 
@@ -126,7 +126,7 @@ def estimate_pi0(
     return 0.99
 
 
-def compute_mixmax_fdr_blocking(
+def compute_mixmax_fdr_spark_blocking(
     dataset: _PsmDataset,
     score_column: _Union[str, _Col],
     desc: bool,
@@ -168,63 +168,9 @@ def compute_mixmax_fdr_blocking(
 
     # Step 0: Fit a quantizer to give us defined blocks
 
-    assert num_blocks and num_blocks > 1, f"Invalid {num_blocks=}"
-
-    disc = _QuantileDiscretizer(
-        numBuckets=num_blocks,
-        inputCol=score_column_name,
-        outputCol=f"__block",
-    ).fit(dataset.data)
-    data = disc.transform(
-        dataset.data
-    )  # this should be efficiently parallelized
-
-    # ...and compute block-level stats within each partition. This will reduce the dataset
-    # size for the next operation (grouping), provided that there are more rows per partition
-    # than blocks.
-
-    target_column_name: str = dataset.target_column
-
-    def _reduce_part(
-        iter: _Iterable[_pd.DataFrame],
-    ) -> _Iterable[_pd.DataFrame]:
-        for d in iter:
-            yield d.groupby("__block").agg(
-                **{
-                    "__min_score": (score_column_name, _np.min),
-                    "__max_score": (score_column_name, _np.max),
-                    "__num_targets": (
-                        target_column_name,
-                        lambda t: t.astype(int).sum(),
-                    ),
-                    "__num_decoys": (
-                        target_column_name,
-                        lambda t: (~t).astype(int).sum(),
-                    ),
-                }
-            ).reset_index(drop=False)
-
-    block_schema = "__block int, __min_score float, __max_score float, __num_targets int, __num_decoys int"
-    downsampled = data.mapInPandas(_reduce_part, block_schema)
-    assert "__block" in downsampled.columns, str(downsampled.columns)
-
-    def _reduce_blocks(key, grp):
-        return _pd.DataFrame(
-            [
-                {
-                    "__block": key[0],
-                    "__min_score": grp["__min_score"].min(),
-                    "__max_score": grp["__max_score"].max(),
-                    "__num_targets": grp["__num_targets"].sum(),
-                    "__num_decoys": grp["__num_decoys"].sum(),
-                }
-            ]
-        )
-
-    blocks = downsampled.groupby("__block").applyInPandas(
-        _reduce_blocks, schema=block_schema
+    blocks, data = apply_spark_blocking(
+        dataset.data, num_blocks, score_column_name, dataset.target_column
     )
-    assert "__block" in blocks.columns, str(blocks.columns)
 
     # Step 1: Compute histograms over blocks using window functions
 
@@ -360,7 +306,91 @@ def compute_mixmax_fdr_blocking(
     )
 
     return join_data
-    # return join_data.sort(
-    #     score_column if desc else score_column.desc(),
-    #     dataset.targets,
-    # )
+
+
+def apply_spark_blocking(
+    df, num_blocks, score_column_name, target_column_name
+):
+    """
+    Down-sample the given :py:class:`pyspark.sql.DataFrame` to "blocks" with
+    a range of scores and counts of targets/decoys. This is suitable for more
+    efficient computation of cumulative sums.
+
+    Parameters
+    ----------
+    df
+        The :py:class:`pyspark.sql.DataFrame` which will be reduced
+    num_blocks
+        The (approximate) number of blocks that will be created
+    score_column_name
+        The column with score values
+    target_column_name
+        The column with the boolean target/decoy flag (True == target)
+
+    Returns
+    -------
+    blocks
+        The down-sampled dataframe with one row per block
+    data
+        The original input data, with an added column indicating the block each row belongs to
+    """
+    assert num_blocks and num_blocks > 1, f"Invalid {num_blocks=}"
+
+    disc = _QuantileDiscretizer(
+        numBuckets=num_blocks,
+        inputCol=score_column_name,
+        outputCol=f"__block",
+    ).fit(df)
+
+    # this should be efficiently parallelized
+    data = disc.transform(df)
+
+    # ...and compute block-level stats within each partition. This will reduce the dataset
+    # size for the next operation (grouping), provided that there are more rows per partition
+    # than blocks.
+
+    def _reduce_part(
+        iter: _Iterable[_pd.DataFrame],
+    ) -> _Iterable[_pd.DataFrame]:
+        for d in iter:
+            yield d.groupby("__block").agg(
+                **{
+                    "__min_score": (score_column_name, _np.min),
+                    "__max_score": (score_column_name, _np.max),
+                    "__num_targets": (
+                        target_column_name,
+                        lambda t: t.astype(int).sum(),
+                    ),
+                    "__num_decoys": (
+                        target_column_name,
+                        lambda t: (~t).astype(int).sum(),
+                    ),
+                }
+            ).reset_index(drop=False)
+
+    block_schema = "__block int, __min_score float, __max_score float, __num_targets int, __num_decoys int"
+
+    downsampled = data.mapInPandas(_reduce_part, block_schema)
+
+    assert "__block" in downsampled.columns, str(downsampled.columns)
+
+    def _reduce_blocks(key, grp):
+        return _pd.DataFrame(
+            [
+                {
+                    "__block": key[0],
+                    "__min_score": grp["__min_score"].min(),
+                    "__max_score": grp["__max_score"].max(),
+                    "__num_targets": grp["__num_targets"].sum(),
+                    "__num_decoys": grp["__num_decoys"].sum(),
+                }
+            ]
+        )
+
+    blocks = downsampled.groupby("__block").applyInPandas(
+        _reduce_blocks, schema=block_schema
+    )
+
+    assert "__block" in blocks.columns, str(blocks.columns)
+
+    return blocks, data
