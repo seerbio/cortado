@@ -6,11 +6,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pyspark.sql import functions as fn
-
 from cortado.backends.crema import run_crema
 from cortado.backends.spark import (
     compute_mixmax_fdr_spark_blocking,
+    compute_mixmax_spark_blocking_local,
     fdr_bounds_to_qvalues,
 )
 
@@ -30,7 +29,16 @@ from cortado.backends.spark import (
     ["num_blocks"],
     [(x,) for x in [2, 8, 128, 2048]],
 )
-def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
+@pytest.mark.parametrize(
+    ["fn"],
+    [
+        (compute_mixmax_fdr_spark_blocking,),
+        (compute_mixmax_spark_blocking_local,),
+    ],
+)
+def test_spark_blocking_mixmax(
+    request, data_fixture, score_col, num_blocks, fn
+):
     """
     Test that Spark mixmax impl is consistent with `crema`.
     Does NOT test pi0 estimation!!
@@ -38,25 +46,27 @@ def test_spark_mixmax(request, data_fixture, score_col, num_blocks):
     data = request.getfixturevalue(data_fixture)
 
     exp = run_crema(data, score_col, False, method="mixmax")
+    exp_df = exp.data.toPandas()
+
     crema_pi0 = exp.pi0
 
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
-    fdrs = compute_mixmax_fdr_spark_blocking(
-        data, score_col, False, crema_pi0, num_blocks=num_blocks
-    )
+    fdrs = fn(data, score_col, False, crema_pi0, num_blocks=num_blocks)
 
     fdrs.explain(mode="formatted")
 
     with pd.option_context("display.max_columns", None):
         print(fdrs.toPandas())
 
-    # Compute convex hulls
-    qvals = fdr_bounds_to_qvalues(
-        fdrs, score_column=score_col, target_column=data.target_column
-    ).toPandas()
+    if "q-value" not in fdrs.columns:
+        # Compute convex hulls
+        qvals = fdr_bounds_to_qvalues(
+            fdrs, score_column=score_col, target_column=data.target_column
+        ).toPandas()
+    else:
+        qvals = fdrs
 
-    exp_df = exp.data.toPandas()
     print(
         pd.concat(
             [
