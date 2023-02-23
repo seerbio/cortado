@@ -5,13 +5,13 @@
 import logging as _logging
 
 from .crema import run_crema as _run_crema
-from .spark import run_spark as _run_spark
+from .spark import run_spark_blocking as _run_spark_blocking
 
 _logger = _logging.getLogger(__name__)
 
 _backends = {
     "crema": _run_crema,
-    "spark": _run_spark,
+    "spark_blocking": _run_spark_blocking,
 }
 
 

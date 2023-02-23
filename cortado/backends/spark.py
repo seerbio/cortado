@@ -28,7 +28,7 @@ _logger = _logging.getLogger(__name__)
 _mixmax = "mixmax"
 
 
-def run_spark(
+def run_spark_blocking(
     dataset: _PsmDataset, score_column: str, desc=False, **kwargs
 ) -> _ConfidenceDataset:
     """
@@ -41,10 +41,12 @@ def run_spark(
             f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
         )
 
-    return run_mixmax(dataset, score_column=score_column, desc=desc, **kwargs)
+    return run_mixmax_blocking(
+        dataset, score_column=score_column, desc=desc, **kwargs
+    )
 
 
-def run_mixmax(
+def run_mixmax_blocking(
     dataset: _PsmDataset,
     score_column: _Union[str, _Col],
     desc: bool = False,
@@ -60,7 +62,9 @@ def run_mixmax(
         # Singular case: all targets are false, all FDRs/q-values are 1.0
         fdrs = dataset.data.withColumn("fdr", _fns.lit(1.0))
     else:
-        fdrs = compute_mixmax_fdr(dataset, score_column, desc, pi0, **kwargs)
+        fdrs = compute_mixmax_fdr_blocking(
+            dataset, score_column, desc, pi0, **kwargs
+        )
 
     # Compute convex hulls to convert (instant) FDR to q-value
     qval_df: _PsDataframe = fdr_bounds_to_qvalues(
@@ -122,7 +126,7 @@ def estimate_pi0(
     return 0.99
 
 
-def compute_mixmax_fdr(
+def compute_mixmax_fdr_blocking(
     dataset: _PsmDataset,
     score_column: _Union[str, _Col],
     desc: bool,
