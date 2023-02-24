@@ -64,20 +64,6 @@ def backend(request):
     return request.param
 
 
-@pytest.fixture(
-    params=[
-        ("simple_psms", dict(desc=False)),
-        ("multifile_psms", dict(desc=False)),
-        ("real_psms", dict(desc=False)),
-        ("multifile_real_psms", dict(desc=False)),
-        ("asc_psms", dict(desc=False)),
-        ("desc_psms", dict(desc=True)),
-    ]
-)
-def dataset_info(request):
-    return request.getfixturevalue(request.param[0]), request.param[1]
-
-
 @pytest.fixture(params=["psm-only", "peptide-only"])
 def pep_fdr_type(request):
     return request.param

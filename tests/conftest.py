@@ -33,6 +33,26 @@ def spark_session(request):
     return spark
 
 
+@pytest.fixture(
+    params=[
+        ("simple_psms", dict(score_column="x", desc=False)),
+        ("multifile_psms", dict(score_column="x", desc=False)),
+        ("real_psms", dict(score_column="xCorrModel", desc=False)),
+        ("multifile_real_psms", dict(score_column="xCorrModel", desc=False)),
+        ("asc_psms", dict(desc=False)),
+        ("desc_psms", dict(desc=True)),
+    ]
+)
+def dataset_info(request):
+    fixture, kwargs = request.param
+    dataset = request.getfixturevalue(fixture)
+
+    if "score_column" not in kwargs:
+        kwargs["score_column"] = dataset.score_columns[0]
+
+    return dataset, kwargs
+
+
 @pytest.fixture
 def basic_crux_df():
     """A simple crux-like dataframe"""
