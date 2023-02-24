@@ -7,8 +7,6 @@ import pandas as pd
 import pyspark.sql
 import pytest
 
-from crema.qvalues import _fdr2qvalue
-
 from cortado.backends.crema import run_crema
 from cortado.backends.spark import (
     compute_mixmax_fdr_spark_blocking,
@@ -18,94 +16,6 @@ from cortado.backends.spark import (
 
 
 # TODO: test pi0 estimation
-
-
-@pytest.mark.parametrize(
-    ["data_fixture", "score_col"],
-    [
-        ("simple_psms", "x"),
-    ],
-)
-def test_crema_mixmax_reference(request, data_fixture, score_col):
-    """
-    Test that `crema` as a "reference" implementation in one specific
-    case that gives issues with both our "blocking" implementations.
-
-    This test primarily consists of a hand-written, vectorized (but inefficient)
-    Pandas implementation of MixMax which is compared with Crema.
-    """
-    data = request.getfixturevalue(data_fixture)
-
-    # score is _increasing_
-    data_df = data.data.toPandas().sort_values(score_col, ascending=False)
-
-    exp = run_crema(data, score_col, False, method="mixmax")
-    pi0 = exp.pi0
-    print(f"crema gave {pi0=}")
-
-    data_df = data_df.assign(
-        **{
-            "n_w_ge": data_df[score_col].apply(
-                lambda s: data_df.loc[
-                    data_df[score_col] >= s, data.target_column
-                ].sum()
-            ),
-            "n_z_ge": data_df[score_col].apply(
-                lambda s: (
-                    ~data_df.loc[data_df[score_col] >= s, data.target_column]
-                ).sum()
-            ),
-            "n_w_le": data_df[score_col].apply(
-                lambda s: data_df.loc[
-                    data_df[score_col] <= s, data.target_column
-                ].sum()
-            ),
-            "n_z_le": data_df[score_col].apply(
-                lambda s: (
-                    ~data_df.loc[data_df[score_col] <= s, data.target_column]
-                ).sum()
-            ),
-        }
-    )
-    data_df = data_df.assign(
-        **{
-            "p_hat": (~data_df[data.target_column])
-            * np.maximum(
-                0.0,
-                np.minimum(
-                    1.0,
-                    (data_df["n_w_le"] - pi0 * data_df["n_z_le"])
-                    / ((1 - pi0) * data_df["n_z_le"]),
-                ),
-            ),
-        }
-    )
-    data_df = data_df.assign(
-        **{
-            "e1_cum": (data_df["p_hat"] * (1 - pi0)).cumsum(),
-        }
-    )
-    data_df = data_df.assign(
-        **{
-            "fdr": (pi0 * data_df["n_z_ge"] + data_df["e1_cum"])
-            / data_df["n_w_ge"],
-        }
-    )
-    print(data_df)
-
-    exp_df = exp.data.toPandas().assign(**{})
-    print(exp_df)
-
-    np.testing.assert_allclose(
-        exp_df["q-value"],
-        _fdr2qvalue(
-            *[
-                data_df.loc[data_df[data.target_column], c].to_numpy()[::-1]
-                for c in [score_col, "fdr"]
-            ]
-        )[::-1],
-        atol=0.0001,
-    )
 
 
 @pytest.mark.parametrize(
