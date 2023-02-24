@@ -49,6 +49,11 @@ def dataset_info(request):
 
     if "score_column" not in kwargs:
         kwargs["score_column"] = dataset.score_columns[0]
+    else:
+        score_column = kwargs["score_column"]
+        assert (
+            score_column in dataset.score_columns
+        ), f"No {score_column=} in {dataset.score_columns}"
 
     return dataset, kwargs
 
@@ -167,7 +172,11 @@ def real_psms(real_spark_df):
         real_spark_df,
         target_column="target",
         spectrum_columns=["id"],
-        score_columns=["primary"],
+        score_columns=(
+            "primary	xCorrLib	xCorrModel	LogDotProduct	logWeightedDotProduct	sumOfSquaredErrors	weightedSumOfSquaredErrors	numberOfMatchingPeaks	numberOfMatchingPeaksAboveThreshold	averageAbsFragmentDeltaMass	averageFragmentDeltaMasses	isotopeDotProduct	averageAbsParentDeltaMass	averageParentDeltaMass	eValue	deltaRT	numMissedCleavage".split(
+                "\t"
+            )
+        ),
         peptide_column="sequence",
         protein_column="protein",
         protein_delim=";",

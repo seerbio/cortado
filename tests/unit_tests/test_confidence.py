@@ -73,10 +73,6 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     """Test that we can compute confidence at the PSM level"""
     dataset, dataset_kws = dataset_info
 
-    if "score_column" not in dataset_kws:
-        dataset_kws = dataset_kws.copy()
-        dataset_kws["score_column"] = dataset.score_columns[0]
-
     conf = assign_confidence(
         dataset,
         **dataset_kws,
