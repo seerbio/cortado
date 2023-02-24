@@ -54,7 +54,11 @@ def test_spark_blocking_mixmax(
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
     fdrs: pyspark.sql.DataFrame = fn(
-        data, score_col, False, crema_pi0, num_blocks=num_blocks
+        dataset=data,
+        score_column=score_col,
+        desc=False,
+        pi0=crema_pi0,
+        num_blocks=num_blocks,
     )
 
     fdrs.explain(mode="formatted")

@@ -409,7 +409,7 @@ def compute_mixmax_spark_blocking_local(
     pd_blocks = spark_blocks.toPandas()
 
     # Sort best to worst
-    pd_blocks.sort_values("__max_score", ascending=desc)
+    pd_blocks.sort_values("__max_score", ascending=desc, inplace=True)
 
     @_njit
     def calculate_mixmax_qval_blocked(score, tgts, decs):
@@ -440,10 +440,7 @@ def compute_mixmax_spark_blocking_local(
         # visiting multiple decoys, then multiple targets. It's critical here to pay attention
         # to boundary conditions and off-by-one errors, as these could affect the error bounds
         # of this rough estimate.
-        #
-        # Conservatively, assume that all the decoys in the block have the best score, and all
-        # the targets have the worst score.
-        #
+
         # Alternatively, assume that all the targets in the block have the best score, and all
         # the decoys have the worst score.
 
@@ -459,10 +456,14 @@ def compute_mixmax_spark_blocking_local(
         alt_n_z_ge_w = 0
 
         for i in range(0, len(tgts)):
-            # Counts for the ith block
+            # Counts in the ith block
             n_w = tgts[i]
             n_z = decs[i]
 
+            # Conservatively, assume that all the decoys in the block have the best score, and all
+            # the targets have the worst score.
+
+            # Total less than or equal to this block
             n_w_le = n_w_lt[i] + n_w
             n_z_le = n_z_lt[i] + n_z
 
@@ -550,8 +551,9 @@ def compute_mixmax_spark_blocking_local(
             #
             # alt_fdr_clip: _Col = _fns.when(alt_fdr > 1.0, 1.0).otherwise(alt_fdr)
 
-        qval = _fdr2qvalue(score, fdr)
-        qval_lwr = _fdr2qvalue(score, alt_fdr)
+        # This method requires worst-to-best sorting
+        qval = _fdr2qvalue(score[::-1], fdr[::-1])[::-1]
+        qval_lwr = _fdr2qvalue(score[::-1], alt_fdr[::-1])[::-1]
 
         return qval, qval_lwr
 
