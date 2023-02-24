@@ -2,23 +2,14 @@
 Tests for the `crema` backend
 """
 
-import pytest
-
 import numpy as np
-from wheely.mammoth import ConfidenceDataset
 
 from crema.qvalues import _fdr2qvalue
 
 from cortado.backends.crema import run_crema
 
 
-@pytest.mark.parametrize(
-    ["data_fixture", "score_col", "desc"],
-    [
-        ("simple_psms", "x", False),
-    ],
-)
-def test_crema_mixmax_reference(request, data_fixture, score_col, desc):
+def test_crema_mixmax_reference(dataset_info):
     """
     Test that `crema` as a "reference" implementation.
 
@@ -29,42 +20,43 @@ def test_crema_mixmax_reference(request, data_fixture, score_col, desc):
     verify and understand. NOTE: this uses the Spark implementation's approach of
     sorting best-to-worst, rather than the pseudocode/crema convention (worst-to-best).
     """
-    data = request.getfixturevalue(data_fixture)
+    dataset, dataset_kws = dataset_info
 
-    # Sort best-to-worst
-    data_df = data.data.toPandas().sort_values(score_col, ascending=desc)
+    score_col = dataset_kws["score_column"]
+    desc = dataset_kws["desc"]
 
-    exp = run_crema(data, score_col, desc, method="mixmax")
+    target_column = dataset.target_column
+
+    exp = run_crema(dataset, method="mixmax", **dataset_kws)
     pi0 = exp.pi0
     print(f"crema gave {pi0=}")
 
+    assert 0 < pi0 < 1, f"Invalid pi0 from crema: {pi0}"
+
+    # Sort best-to-worst
+    data_df = dataset.data.toPandas().sort_values(score_col, ascending=desc)
+
+    score_vec = -data_df[score_col] if desc else data_df[score_col]
+
     data_df = data_df.assign(
         **{
-            "n_w_ge": data_df[score_col].apply(
-                lambda s: (
-                    (data_df[score_col] >= s) & data_df[data.target_column]
-                ).sum()
+            "n_w_ge": score_vec.apply(
+                lambda s: ((score_vec >= s) & data_df[target_column]).sum()
             ),
-            "n_z_ge": data_df[score_col].apply(
-                lambda s: (
-                    (data_df[score_col] >= s) & ~data_df[data.target_column]
-                ).sum()
+            "n_z_ge": score_vec.apply(
+                lambda s: ((score_vec >= s) & ~data_df[target_column]).sum()
             ),
-            "n_w_le": data_df[score_col].apply(
-                lambda s: (
-                    (data_df[score_col] <= s) & data_df[data.target_column]
-                ).sum()
+            "n_w_le": score_vec.apply(
+                lambda s: ((score_vec <= s) & data_df[target_column]).sum()
             ),
-            "n_z_le": data_df[score_col].apply(
-                lambda s: (
-                    (data_df[score_col] <= s) & ~data_df[data.target_column]
-                ).sum()
+            "n_z_le": score_vec.apply(
+                lambda s: ((score_vec <= s) & ~data_df[target_column]).sum()
             ),
         }
     )
     data_df = data_df.assign(
         **{
-            "p_hat": (~data_df[data.target_column])
+            "p_hat": (~data_df[target_column])
             * np.maximum(
                 0.0,
                 np.minimum(
@@ -82,22 +74,35 @@ def test_crema_mixmax_reference(request, data_fixture, score_col, desc):
     )
     data_df = data_df.assign(
         **{
-            "fdr": (pi0 * data_df["n_z_ge"] + data_df["e1_cum"])
-            / data_df["n_w_ge"],
+            "fdr": np.maximum(
+                0.0,
+                np.minimum(
+                    1.0,
+                    (pi0 * data_df["n_z_ge"] + data_df["e1_cum"])
+                    / data_df["n_w_ge"],
+                ),
+            ),
         }
     )
+
+    print("\nReference results:")
     print(data_df)
 
-    exp_df = exp.data.toPandas().assign(**{})
+    exp_df = exp.data.toPandas().assign(
+        **{
+            "expected q-value": _fdr2qvalue(
+                *[
+                    data_df.loc[data_df[target_column], c].to_numpy()[::-1]
+                    for c in [score_col, "fdr"]
+                ]
+            )[::-1]
+        }
+    )
+    print("\nCrema results:")
     print(exp_df)
 
     np.testing.assert_allclose(
         exp_df["q-value"],
-        _fdr2qvalue(
-            *[
-                data_df.loc[data_df[data.target_column], c].to_numpy()[::-1]
-                for c in [score_col, "fdr"]
-            ]
-        )[::-1],
+        exp_df["expected q-value"],
         atol=0.0001,
     )

@@ -208,7 +208,11 @@ def multifile_real_psms(multifile_real_df):
         multifile_real_df,
         target_column="target",
         spectrum_columns=["id"],
-        score_columns=["primary"],
+        score_columns=(
+            "primary	xCorrLib	xCorrModel	LogDotProduct	logWeightedDotProduct	sumOfSquaredErrors	weightedSumOfSquaredErrors	numberOfMatchingPeaks	numberOfMatchingPeaksAboveThreshold	averageAbsFragmentDeltaMass	averageFragmentDeltaMasses	isotopeDotProduct	averageAbsParentDeltaMass	averageParentDeltaMass	eValue	deltaRT	numMissedCleavage".split(
+                "\t"
+            )
+        ),
         peptide_column="sequence",
         protein_column="protein",
         protein_delim=";",
