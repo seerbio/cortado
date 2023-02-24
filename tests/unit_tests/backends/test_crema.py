@@ -11,10 +11,10 @@ from cortado.backends.crema import run_crema
 
 def test_crema_mixmax_reference(dataset_info):
     """
-    Test that `crema` as a "reference" implementation.
+    Test that `crema` can serve reliably as a "reference" implementation.
 
     This test primarily consists of a hand-written, vectorized (but inefficient)
-    Pandas implementation of MixMax which is compared with Crema. The implementation
+    Pandas implementation of MixMax which is compared with crema. The implementation
     is loosely related to reference pseudocode in the paper, but draws from crema's
     approach and the pure-spark implementation, with the goal of being simple to
     verify and understand. NOTE: this uses the Spark implementation's approach of
@@ -33,8 +33,11 @@ def test_crema_mixmax_reference(dataset_info):
 
     assert 0 < pi0 < 1, f"Invalid pi0 from crema: {pi0}"
 
-    # Sort best-to-worst
-    data_df = dataset.data.toPandas().sort_values(score_col, ascending=desc)
+    # Sort best-to-worst, decoys first. Ensuring decoys are visited first is
+    # important to correctly handle tied scores!
+    data_df = dataset.data.toPandas().sort_values(
+        [score_col, target_column], ascending=[desc, True]
+    )
 
     score_vec = -data_df[score_col] if desc else data_df[score_col]
 
