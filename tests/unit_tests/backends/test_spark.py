@@ -111,7 +111,7 @@ def test_spark_blocking_mixmax(
     np.testing.assert_allclose(
         exp_df[score_col],
         qvals[score_col],
-        atol=0.0005,  # 0.05% absolute tolerance
+        rtol=0.0005,  # 0.05% tolerance
         err_msg="Score arrays differed",
     )
 

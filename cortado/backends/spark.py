@@ -416,33 +416,24 @@ def compute_mixmax_spark_blocking_local(
         # Step 1: Compute histograms over blocks
         # assert len(score) == len(tgts) == len(decs)
 
-        n_w = _np.sum(tgts)
-        n_z = _np.sum(decs)
-
         n_w_lt = _np.zeros(len(decs))  # histogram for N_{w<=z}
         n_z_lt = _np.zeros(len(decs))  # histogram for N_{z<=z}
 
-        n_w_lt[0] = n_w
-        n_z_lt[0] = n_z
+        n_w_lt[-1] = 0
+        n_z_lt[-1] = 0
 
-        for j in range(0, len(decs) - 1):
+        for j in range(len(decs) - 2, -1, -1):
             # We can linearly compute this because all blocks are assumed to
             # have distinct scores; in the general impl you have to account
             # for ties by (possibly) looking ahead.
-            n_w_lt[j] -= tgts[j]
-            n_w_lt[j + 1] = n_w_lt[j]
-
-            n_z_lt[j] -= decs[j]
-            n_z_lt[j + 1] = n_z_lt[j]
+            n_w_lt[j] = n_w_lt[j + 1] + tgts[j + 1]
+            n_z_lt[j] = n_z_lt[j + 1] + decs[j + 1]
 
         # Step 2: Use the histograms to compute key values underlying the calculation.
         # We only calculate these values once per block, so we need to estimate the result of
         # visiting multiple decoys, then multiple targets. It's critical here to pay attention
         # to boundary conditions and off-by-one errors, as these could affect the error bounds
         # of this rough estimate.
-
-        # Alternatively, assume that all the targets in the block have the best score, and all
-        # the decoys have the worst score.
 
         fdr = np.zeros(len(tgts))
         alt_fdr = np.zeros(len(tgts))
@@ -463,12 +454,12 @@ def compute_mixmax_spark_blocking_local(
             # Conservatively, assume that all the decoys in the block have the best score, and all
             # the targets have the worst score.
 
-            # Total less than or equal to this block
-            n_w_le = n_w_lt[i] + n_w
-            n_z_le = n_z_lt[i] + n_z
+            # Total less than or equal to this block's decoys
+            n_w_le_z = n_w_lt[i] + n_w
+            n_z_le_z = n_z_lt[i] + n_z
 
-            if n_z_le > 0:
-                est_pct_lt_z = (n_w_le - pi0 * n_z_le) / (pi1 * n_z_le)
+            if n_z_le_z > 0:
+                est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
                 sigma_p_hat = n_z * min(1.0, max(0.0, est_pct_lt_z))
             else:
                 sigma_p_hat = 0.0
@@ -483,73 +474,38 @@ def compute_mixmax_spark_blocking_local(
             else:
                 fdr[i] = 1.0
 
-            # n_w_le_z: _Col = n_w_lt + _fns.col("__num_targets")
-            # n_z_le_z: _Col = n_z_lt + _fns.col("__num_decoys")
-            #
-            # n_w_ge_w: _Col = n_w_gt + _fns.col("__num_targets")
-            # n_z_ge_w: _Col = n_z_gt + _fns.col("__num_decoys")
-            #
-            # est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
-            #
-            # est_pct_lt_z_clip = _fns.when(
-            #     est_pct_lt_z < _fns.lit(0), _fns.lit(0)
-            # ).otherwise(
-            #     _fns.when(est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
-            #         est_pct_lt_z
-            #     )
-            # )
-            #
-            # # This is the total p_hat value for num_decoys decoy rows
-            # sigma_p_hat = _fns.col("__num_decoys") * est_pct_lt_z_clip
-            #
-            # e1_cum: _Col = _fns.sum(sigma_p_hat * pi1).over(
-            #     best_to_worst.rowsBetween(
-            #         _Window.unboundedPreceding, _Window.currentRow
-            #     )
-            # )
-            #
-            # # Step 3: Compute estimated FDR from the other values
-            # fdr: _Col = (pi0 * n_z_ge_w + e1_cum) / n_w_ge_w
-            #
-            # fdr_clip: _Col = _fns.when(fdr > 1.0, 1.0).otherwise(fdr)
-
             # Alternatively, assume that all the targets in the block have the best score, and all
             # the decoys have the worst score.
 
-            # alt_n_w_le_z: _Col = n_w_lt
-            # alt_n_z_le_z: _Col = n_z_lt + _fns.col("__num_decoys")
-            #
-            # alt_n_w_ge_w: _Col = n_w_gt + _fns.col("__num_targets")
-            # alt_n_z_ge_w: _Col = n_z_gt
-            #
-            # alt_est_pct_lt_z: _Col = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
-            #     pi1 * alt_n_z_le_z
-            # )
-            #
-            # alt_est_pct_lt_z_clip = _fns.when(
-            #     alt_est_pct_lt_z < _fns.lit(0), _fns.lit(0)
-            # ).otherwise(
-            #     _fns.when(alt_est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
-            #         alt_est_pct_lt_z
-            #     )
-            # )
-            #
-            # # This is the total p_hat value for num_decoys decoy rows
-            # alt_sigma_p_hat = _fns.col("__num_decoys") * alt_est_pct_lt_z_clip
-            #
-            # # Important, this must LAG by one row, as the p_hat contribution
-            # # of this block's decoys doesn't come until the next block (under
-            # # this alternate, liberal assumption)
-            # alt_e1_cum: _Col = _fns.sum(alt_sigma_p_hat * pi1).over(
-            #     best_to_worst.rowsBetween(_Window.unboundedPreceding, -1)
-            # )
-            #
-            # # Step 3: Compute estimated FDR from the other values
-            # alt_fdr: _Col = (
-            #                     pi0 * alt_n_z_ge_w + _fns.coalesce(alt_e1_cum, _fns.lit(0))
-            #                 ) / alt_n_w_ge_w
-            #
-            # alt_fdr_clip: _Col = _fns.when(alt_fdr > 1.0, 1.0).otherwise(alt_fdr)
+            # Total less than or equal to this block's decoys
+            alt_n_w_le_z = n_w_lt[i]
+            alt_n_z_le_z = n_z_le_z
+
+            # Important! The number of decoys counted in this block needs to be decs[i - 1]
+            # to ensure we lag the decoys to "come after" the block where they're recorded!
+            if alt_n_z_le_z > 0 and i > 0:
+                alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
+                    pi1 * alt_n_z_le_z
+                )
+                alt_sigma_p_hat = decs[i - 1] * min(
+                    1.0, max(0.0, alt_est_pct_lt_z)
+                )
+            else:
+                alt_sigma_p_hat = 0.0
+
+            alt_e1_cum += alt_sigma_p_hat * pi1
+
+            alt_n_w_ge_w += n_w
+            alt_n_z_ge_w += (
+                decs[i - 1] if i > 0 else 0
+            )  # lagging cumulative sum
+
+            if alt_n_w_ge_w > 0:
+                alt_fdr[i] = min(
+                    1.0, (pi0 * alt_n_z_ge_w + alt_e1_cum) / alt_n_w_ge_w
+                )
+            else:
+                alt_fdr[i] = 1.0
 
         # This method requires worst-to-best sorting
         qval = _fdr2qvalue(score[::-1], fdr[::-1])[::-1]
