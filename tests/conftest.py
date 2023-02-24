@@ -100,6 +100,14 @@ def multifile_crux_df(basic_crux_df):
     rand = np.random.RandomState(0)  # use deterministic seed
     file2_df["x"] = rand.permutation(basic_crux_df["x"].values)
 
+    # This shuffle really messes up the target-decoy stats, so
+    # to restore the balance we just slightly penalize the decoys.
+    # This totally messes up the distributions between the files
+    # but that's not critical for testing.
+    file2_df["x"] = file2_df["x"] - (0.25 + rand.randn(len(file2_df))) * (
+        file2_df["target/decoy"] == "decoy"
+    )
+
     return pd.concat(
         [basic_crux_df, file2_df],
         axis="index",
@@ -190,7 +198,10 @@ def multifile_real_df(spark_session, real_spark_df):
     file2_df = file1_df.copy()
     file2_df["id"] = "DUPE_" + file1_df["id"]
 
-    # Shuffle the scores for the second file
+    # Shuffle the scores for the second file.
+    # This probably nukes all target-decoy separation but that's OK
+    # for testing so long as there's enough separation in the other
+    # file's data to avoid the singular (pi0=1.0) case.
     rand = np.random.RandomState(0)  # use deterministic seed
     file2_df["primary"] = rand.permutation(file1_df["primary"].values)
 
