@@ -419,24 +419,33 @@ def compute_mixmax_spark_blocking_local(
         n_w = _np.sum(tgts)
         n_z = _np.sum(decs)
 
-        n_w_le = _np.zeros(len(decs))  # histogram for N_{w<=z}
-        n_z_le = _np.zeros(len(decs))  # histogram for N_{z<=z}
+        n_w_lt = _np.zeros(len(decs))  # histogram for N_{w<=z}
+        n_z_lt = _np.zeros(len(decs))  # histogram for N_{z<=z}
 
-        n_w_le[0] = n_w
-        n_z_le[0] = n_z
+        n_w_lt[0] = n_w
+        n_z_lt[0] = n_z
 
-        for j in range(1, len(decs)):
+        for j in range(0, len(decs) - 1):
             # We can linearly compute this because all blocks are assumed to
             # have distinct scores; in the general impl you have to account
             # for ties by (possibly) looking ahead.
-            n_w_le[j] = n_w_le[j - 1] - tgts[j - 1]
-            n_z_le[j] = n_z_le[j - 1] - decs[j - 1]
+            n_w_lt[j] -= tgts[j]
+            n_w_lt[j + 1] = n_w_lt[j]
+
+            n_z_lt[j] -= decs[j]
+            n_z_lt[j + 1] = n_z_lt[j]
 
         # Step 2: Use the histograms to compute key values underlying the calculation.
         # We only calculate these values once per block, so we need to estimate the result of
         # visiting multiple decoys, then multiple targets. It's critical here to pay attention
         # to boundary conditions and off-by-one errors, as these could affect the error bounds
         # of this rough estimate.
+        #
+        # Conservatively, assume that all the decoys in the block have the best score, and all
+        # the targets have the worst score.
+        #
+        # Alternatively, assume that all the targets in the block have the best score, and all
+        # the decoys have the worst score.
 
         fdr = np.zeros(len(tgts))
         alt_fdr = np.zeros(len(tgts))
@@ -450,15 +459,15 @@ def compute_mixmax_spark_blocking_local(
         alt_n_z_ge_w = 0
 
         for i in range(0, len(tgts)):
-            # Conservatively, assume that all the decoys in the block have the best score, and all
-            # the targets have the worst score.
+            # Counts for the ith block
             n_w = tgts[i]
             n_z = decs[i]
 
-            if n_z_le[i] > 0:
-                est_pct_lt_z = (n_w_le[i] - pi0 * n_z_le[i]) / (
-                    pi1 * n_z_le[i]
-                )
+            n_w_le = n_w_lt[i] + n_w
+            n_z_le = n_z_lt[i] + n_z
+
+            if n_z_le > 0:
+                est_pct_lt_z = (n_w_le - pi0 * n_z_le) / (pi1 * n_z_le)
                 sigma_p_hat = n_z * min(1.0, max(0.0, est_pct_lt_z))
             else:
                 sigma_p_hat = 0.0
@@ -541,8 +550,8 @@ def compute_mixmax_spark_blocking_local(
             #
             # alt_fdr_clip: _Col = _fns.when(alt_fdr > 1.0, 1.0).otherwise(alt_fdr)
 
-        qval = _fdr2qvalue(fdr, score)
-        qval_lwr = _fdr2qvalue(alt_fdr, score)
+        qval = _fdr2qvalue(score, fdr)
+        qval_lwr = _fdr2qvalue(score, alt_fdr)
 
         return qval, qval_lwr
 
