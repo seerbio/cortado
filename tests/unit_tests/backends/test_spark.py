@@ -4,6 +4,7 @@
 
 import numpy as np
 import pandas as pd
+import pyspark.sql
 import pytest
 
 from cortado.backends.crema import run_crema
@@ -52,7 +53,9 @@ def test_spark_blocking_mixmax(
 
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
-    fdrs = fn(data, score_col, False, crema_pi0, num_blocks=num_blocks)
+    fdrs: pyspark.sql.DataFrame = fn(
+        data, score_col, False, crema_pi0, num_blocks=num_blocks
+    )
 
     fdrs.explain(mode="formatted")
 
@@ -65,7 +68,14 @@ def test_spark_blocking_mixmax(
             fdrs, score_column=score_col, target_column=data.target_column
         ).toPandas()
     else:
-        qvals = fdrs
+        qvals = (
+            fdrs.filter(getattr(fdrs, data.target_column))
+            .sort(
+                # non-descending score best to worst
+                getattr(fdrs, score_col).desc()
+            )
+            .toPandas()
+        )
 
     print(
         pd.concat(
