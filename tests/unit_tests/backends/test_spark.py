@@ -18,17 +18,12 @@ from cortado.backends.spark import (
 # TODO: test pi0 estimation
 
 
-@pytest.mark.parametrize(
-    ["data_fixture", "score_col"],
-    [
-        ("simple_psms", "x"),
-        ("asc_psms", "score"),
-        ("real_psms", "primary"),
-    ],
-)
+_ns = [2, 8, 128, 2048]
+
+
 @pytest.mark.parametrize(
     ["num_blocks"],
-    [(x,) for x in [2, 8, 128, 2048]],
+    [(x,) for x in _ns],
 )
 @pytest.mark.parametrize(
     ["fn"],
@@ -37,16 +32,26 @@ from cortado.backends.spark import (
         (compute_mixmax_spark_blocking_local,),
     ],
 )
-def test_spark_blocking_mixmax(
-    request, data_fixture, score_col, num_blocks, fn
-):
+def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
     """
     Test that Spark mixmax impl is consistent with `crema`.
     Does NOT test pi0 estimation!!
     """
-    data = request.getfixturevalue(data_fixture)
+    dataset, dataset_kws = dataset_info
 
-    exp = run_crema(data, score_col, False, method="mixmax")
+    N = dataset.data.count()
+    if num_blocks > N and num_blocks != min(filter(lambda n: n > N, _ns)):
+        pytest.skip(
+            f"Skipping num_blocks = {num_blocks} for {request.node.name}"
+            "because it will be the same as a smaller setting."
+        )
+
+    score_col = dataset_kws["score_column"]
+    desc = dataset_kws["desc"]
+
+    target_column = dataset.target_column
+
+    exp = run_crema(dataset, score_col, False, method="mixmax")
     exp_df = exp.data.toPandas()
 
     crema_pi0 = exp.pi0
@@ -54,9 +59,8 @@ def test_spark_blocking_mixmax(
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
     fdrs: pyspark.sql.DataFrame = fn(
-        dataset=data,
-        score_column=score_col,
-        desc=False,
+        dataset=dataset,
+        **dataset_kws,
         pi0=crema_pi0,
         num_blocks=num_blocks,
     )
@@ -69,14 +73,16 @@ def test_spark_blocking_mixmax(
     if "q-value" not in fdrs.columns:
         # Compute convex hulls
         qvals = fdr_bounds_to_qvalues(
-            fdrs, score_column=score_col, target_column=data.target_column
+            fdrs, score_column=score_col, target_column=target_column
         ).toPandas()
     else:
         qvals = (
-            fdrs.filter(getattr(fdrs, data.target_column))
+            fdrs.filter(getattr(fdrs, target_column))
             .sort(
                 # non-descending score best to worst
-                getattr(fdrs, score_col).desc()
+                getattr(fdrs, score_col)
+                if desc
+                else getattr(fdrs, score_col).desc()
             )
             .toPandas()
         )
