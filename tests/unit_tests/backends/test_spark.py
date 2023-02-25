@@ -68,7 +68,7 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
     qvals.explain(mode="formatted")
 
     with pd.option_context("display.max_columns", None):
-        print(qvals.toPandas())
+        print(qvals.toPandas().sort_values(score_col, ascending=desc))
 
     assert "q-value" in qvals.columns
 
@@ -87,9 +87,9 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
         pd.concat(
             [
                 exp_df[[score_col, "q-value"]].reset_index(drop=True),
-                qvals[[score_col, "q-value_lwr", "q-value"]].reset_index(
-                    drop=True
-                ),
+                qvals[
+                    [score_col, "q-value_lwr", "q-value", "__block"]
+                ].reset_index(drop=True),
             ],
             axis="columns",
         )[

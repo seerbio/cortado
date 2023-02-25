@@ -513,7 +513,7 @@ def compute_mixmax_spark_blocking_local(
         _fns.broadcast(block_fdr_data),
         on="__block",
         how="left",
-    ).drop("__block")
+    )  # .drop("__block")
 
     return join_data
 
