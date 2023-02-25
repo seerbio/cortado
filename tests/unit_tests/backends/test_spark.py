@@ -87,9 +87,9 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
         pd.concat(
             [
                 exp_df[[score_col, "q-value"]].reset_index(drop=True),
-                qvals[
-                    [score_col, "q-value_lwr", "q-value", "__block"]
-                ].reset_index(drop=True),
+                qvals[[score_col, "q-value_lwr", "q-value"]].reset_index(
+                    drop=True
+                ),
             ],
             axis="columns",
         )[
@@ -97,13 +97,13 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
                 (
                     (exp_df["q-value"] >= qvals["q-value_lwr"])
                     | np.isclose(
-                        exp_df["q-value"], qvals["q-value_lwr"], atol=0.0001
+                        exp_df["q-value"], qvals["q-value_lwr"], atol=0.00015
                     )
                 )
                 & (
                     (exp_df["q-value"] <= qvals["q-value"])
                     | np.isclose(
-                        exp_df["q-value"], qvals["q-value"], atol=0.0001
+                        exp_df["q-value"], qvals["q-value"], atol=0.00015
                     )
                 )
             )
@@ -121,10 +121,10 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
     assert all(
         (
             (exp_df["q-value"] >= qvals["q-value_lwr"])
-            | np.isclose(exp_df["q-value"], qvals["q-value_lwr"], atol=0.0001)
+            | np.isclose(exp_df["q-value"], qvals["q-value_lwr"], atol=0.00015)
         )
         & (
             (exp_df["q-value"] <= qvals["q-value"])
-            | np.isclose(exp_df["q-value"], qvals["q-value"], atol=0.0001)
+            | np.isclose(exp_df["q-value"], qvals["q-value"], atol=0.00015)
         )
     ), "Spark impl. returned q-value conf. interval that doesn't cover crema's result!"

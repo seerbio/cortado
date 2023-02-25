@@ -425,8 +425,12 @@ def compute_mixmax_spark_blocking_local(
             # the targets have the worst score.
 
             # Total less than or equal to this block's decoys
-            n_w_le_z = n_w_lt[i] + n_w
-            n_z_le_z = n_z_lt[i] + n_z
+            n_w_le_z = (
+                n_w_lt[i] + n_w
+            )  # assuming this block's targets are less than all its decoys
+            n_z_le_z = (
+                n_z_lt[i] + n_z
+            )  # assuming this block's decoys are all equal
 
             if n_z_le_z > 0:
                 est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
@@ -436,20 +440,26 @@ def compute_mixmax_spark_blocking_local(
 
             e1_cum += sigma_p_hat * pi1
 
-            n_w_ge_w += n_w
-            n_z_ge_w += n_z
+            n_z_ge_w += n_z  # assuming this block's targets are less than all its decoys
 
-            if n_w_ge_w > 0:
-                fdr[i] = min(1.0, (pi0 * n_z_ge_w + e1_cum) / n_w_ge_w)
+            if n_w > 0:
+                # Give most conservative interpretation of this block by dividing by n_w_ge_w + 1,
+                # then accumulating the full n_w targets after this
+                fdr[i] = min(1.0, (pi0 * n_z_ge_w + e1_cum) / (n_w_ge_w + 1))
             else:
                 fdr[i] = 1.0
+
+            n_w_ge_w += n_w  # assuming this block's targets are all equal
 
             # Alternatively, assume that all the targets in the block have the best score, and all
             # the decoys have the worst score.
 
-            # Total less than or equal to this block's decoys
-            alt_n_w_le_z = n_w_lt[i]
-            alt_n_z_le_z = n_z_le_z
+            # Total less than or equal to the previous block's decoys (which are only being accounted
+            # for with these targets, under the alternative anti-conservative assumption).
+            alt_n_w_le_z = n_w_lt[
+                i
+            ]  # assuming this block's targets are greater than all its decoys
+            alt_n_z_le_z = n_z_lt[i - 1] + decs[i - 1] if i > 0 else 0
 
             # Important! The number of decoys counted in this block needs to be decs[i - 1]
             # to ensure we lag the decoys to "come after" the block where they're recorded!
@@ -466,9 +476,9 @@ def compute_mixmax_spark_blocking_local(
             alt_e1_cum += alt_sigma_p_hat * pi1
 
             alt_n_w_ge_w += n_w
-            alt_n_z_ge_w += (
-                decs[i - 1] if i > 0 else 0
-            )  # lagging cumulative sum
+
+            # lagging cumulative sum
+            alt_n_z_ge_w += decs[i - 1] if i > 0 else 0
 
             if alt_n_w_ge_w > 0:
                 alt_fdr[i] = min(
@@ -481,18 +491,25 @@ def compute_mixmax_spark_blocking_local(
         qval = _fdr2qvalue(score[::-1], fdr[::-1])[::-1]
         qval_lwr = _fdr2qvalue(score[::-1], alt_fdr[::-1])[::-1]
 
-        return qval, qval_lwr
+        return (
+            [
+                "q-value",
+                "q-value_lwr",
+            ],
+            (
+                qval,
+                qval_lwr,
+            ),
+        )
 
-    qvals = calculate_mixmax_qval_blocked(
+    cols, arrs = calculate_mixmax_qval_blocked(
         *[
             pd_blocks[c].to_numpy()
             for c in ["__max_score", "__num_targets", "__num_decoys"]
         ]
     )
 
-    pd_blocks = pd_blocks.assign(
-        **dict(zip(["q-value", "q-value_lwr"], qvals))
-    )
+    pd_blocks = pd_blocks.assign(**dict(zip(cols, arrs)))
 
     block_fdr_data = dataset.data.sparkSession.createDataFrame(
         pd_blocks[
@@ -513,7 +530,7 @@ def compute_mixmax_spark_blocking_local(
         _fns.broadcast(block_fdr_data),
         on="__block",
         how="left",
-    )  # .drop("__block")
+    ).drop("__block")
 
     return join_data
 
