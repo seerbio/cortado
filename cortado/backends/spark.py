@@ -46,49 +46,11 @@ def run_spark_blocking(
         )
 
     return _run_mixmax_spark_blocking(
-        dataset, score_column=score_column, desc=desc, **kwargs
-    )
-
-
-def _run_mixmax_spark_blocking(
-    dataset: _PsmDataset,
-    score_column: _Union[str, _Col],
-    desc: bool = False,
-    **kwargs,
-) -> _ConfidenceDataset:
-    """
-    Run MixMax to estimate _q_-values for the provided dataset, using the given score and
-    direction.
-    """
-    pi0 = estimate_pi0(dataset, score_column, desc)
-
-    if pi0 == 1.0:
-        # Singular case: all targets are false, all FDRs/q-values are 1.0
-        fdrs = dataset.data.withColumn("fdr", _fns.lit(1.0)).withColumn(
-            "fdr_lwr", _fns.lit(1.0)
-        )
-    else:
-        fdrs = compute_mixmax_fdr_spark_blocking(
-            dataset, score_column, desc, pi0, **kwargs
-        )
-
-    # Compute convex hulls to convert (instant) FDR to q-value
-    qval_df: _PsDataframe = fdr_bounds_to_qvalues(
-        fdrs, score_column, dataset.target_column
-    )
-
-    assert "q-value" in qval_df.columns
-
-    return _ConfidenceDataset(
-        qval_df,
-        pi0=pi0,
-        qvalue_column="q-value",
-        target_column=dataset.target_column,
-        spectrum_columns=dataset.spectrum_columns,
-        score_columns=dataset.score_columns,
-        peptide_column=dataset.peptide_column,
-        protein_column=dataset.protein_column,
-        protein_delim=dataset.protein_delim,
+        dataset,
+        score_column=score_column,
+        desc=desc,
+        **kwargs,
+        fn=compute_mixmax_fdr_spark_blocking,
     )
 
 
@@ -105,13 +67,18 @@ def run_spark_blocking_local(
             f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
         )
 
-    return _run_mixmax_spark_blocking_local(
-        dataset, score_column=score_column, desc=desc, **kwargs
+    return _run_mixmax_spark_blocking(
+        dataset,
+        score_column=score_column,
+        desc=desc,
+        **kwargs,
+        fn=compute_mixmax_spark_blocking_local,
     )
 
 
-def _run_mixmax_spark_blocking_local(
+def _run_mixmax_spark_blocking(
     dataset: _PsmDataset,
+    fn,
     score_column: _Union[str, _Col],
     desc: bool = False,
     **kwargs,
@@ -128,9 +95,7 @@ def _run_mixmax_spark_blocking_local(
             "q-value_lwr", _fns.lit(1.0)
         )
     else:
-        qval_df = compute_mixmax_spark_blocking_local(
-            dataset, score_column, desc, pi0, **kwargs
-        )
+        qval_df = fn(dataset, score_column, desc, pi0, **kwargs)
 
     assert "q-value" in qval_df.columns
 
@@ -366,7 +331,12 @@ def compute_mixmax_fdr_spark_blocking(
         how="left",
     ).drop("__block")
 
-    return join_data
+    # Compute convex hulls to convert (instant) FDR to q-value
+    return fdr_bounds_to_qvalues(
+        join_data,
+        -score_column if desc else score_column,
+        dataset.target_column,
+    )
 
 
 def compute_mixmax_spark_blocking_local(

@@ -51,41 +51,37 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
 
     target_column = dataset.target_column
 
-    exp = run_crema(dataset, score_col, False, method="mixmax")
+    exp = run_crema(dataset, score_col, desc, method="mixmax")
     exp_df = exp.data.toPandas()
 
     crema_pi0 = exp.pi0
 
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
-    fdrs: pyspark.sql.DataFrame = fn(
+    qvals: pyspark.sql.DataFrame = fn(
         dataset=dataset,
         **dataset_kws,
         pi0=crema_pi0,
         num_blocks=num_blocks,
     )
 
-    fdrs.explain(mode="formatted")
+    qvals.explain(mode="formatted")
 
     with pd.option_context("display.max_columns", None):
-        print(fdrs.toPandas())
+        print(qvals.toPandas())
 
-    if "q-value" not in fdrs.columns:
-        # Compute convex hulls
-        qvals = fdr_bounds_to_qvalues(
-            fdrs, score_column=score_col, target_column=target_column
-        ).toPandas()
-    else:
-        qvals = (
-            fdrs.filter(getattr(fdrs, target_column))
-            .sort(
-                # non-descending score best to worst
-                getattr(fdrs, score_col)
-                if desc
-                else getattr(fdrs, score_col).desc()
-            )
-            .toPandas()
+    assert "q-value" in qvals.columns
+
+    qvals = (
+        qvals.filter(getattr(qvals, target_column))
+        .sort(
+            # non-descending score best to worst
+            getattr(qvals, score_col)
+            if desc
+            else getattr(qvals, score_col).desc()
         )
+        .toPandas()
+    )
 
     print(
         pd.concat(
