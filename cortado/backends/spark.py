@@ -424,19 +424,18 @@ def compute_mixmax_spark_blocking_local(
             # Conservatively, assume that all the decoys in the block have the best score, and all
             # the targets have the worst score.
 
-            # Total less than or equal to this block's decoys
-            n_w_le_z = (
-                n_w_lt[i] + n_w
-            )  # assuming this block's targets are less than all its decoys
-            n_z_le_z = (
-                n_z_lt[i] + n_z
-            )  # assuming this block's decoys are all equal
+            # Total less than or equal to this block's decoys assuming
+            # this block's targets are less than all its decoys
+            n_w_le_z = n_w_lt[i] + n_w
 
-            if n_z_le_z > 0:
+            # Count all this block's decoys one-by-one to get a better
+            # estimate of sigma_p_hat.
+            n_z_le_z = n_z_lt[i]
+            sigma_p_hat = 0.0
+            for _ in np.arange(0, n_z):
+                n_z_le_z += 1
                 est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
-                sigma_p_hat = n_z * min(1.0, max(0.0, est_pct_lt_z))
-            else:
-                sigma_p_hat = 0.0
+                sigma_p_hat += min(1.0, max(0.0, est_pct_lt_z))
 
             e1_cum += sigma_p_hat * pi1
 
