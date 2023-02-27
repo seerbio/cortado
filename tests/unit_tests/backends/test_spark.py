@@ -110,6 +110,12 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
         ]
     )
 
+    # Assert our estimates give proper lower/upper bounds
+    assert all(
+        qvals["q-value_lwr"] <= qvals["q-value"]
+    ), "Spark impl. returned bounds on the wrong side!"
+
+    # Sanity check before comparing with crema
     np.testing.assert_allclose(
         exp_df[score_col],
         qvals[score_col],
