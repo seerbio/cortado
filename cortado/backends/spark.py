@@ -238,23 +238,9 @@ def compute_mixmax_fdr_spark_blocking(
     # the targets have the worst score.
 
     n_w_le_z: _Col = n_w_lt + _fns.col("__num_targets")
-    # n_z_le_z: _Col = n_z_lt + _fns.col("__num_decoys")
 
     n_w_ge_w: _Col = n_w_gt + _fns.col("__num_targets")
     n_z_ge_w: _Col = n_z_gt + _fns.col("__num_decoys")
-
-    # est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
-    #
-    # est_pct_lt_z_clip = _fns.when(
-    #     est_pct_lt_z < _fns.lit(0), _fns.lit(0)
-    # ).otherwise(
-    #     _fns.when(est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
-    #         est_pct_lt_z
-    #     )
-    # )
-    #
-    # # This is the total p_hat value for num_decoys decoy rows
-    # sigma_p_hat = _fns.col("__num_decoys") * est_pct_lt_z_clip
 
     # Count all this block's decoys one-by-one to get a better
     # estimate of sigma_p_hat.
@@ -277,25 +263,13 @@ def compute_mixmax_fdr_spark_blocking(
     # the decoys have the worst score.
 
     alt_n_w_le_z: _Col = n_w_lt
-    alt_n_z_le_z: _Col = n_z_lt + _fns.col("__num_decoys")
 
     alt_n_w_ge_w: _Col = n_w_gt + _fns.col("__num_targets")
     alt_n_z_ge_w: _Col = n_z_gt
 
-    alt_est_pct_lt_z: _Col = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
-        pi1 * alt_n_z_le_z
+    alt_sigma_p_hat = compute_sigma_p_hat(
+        pi0, pi1, alt_n_w_le_z, n_z_lt, _fns.col("__num_decoys")
     )
-
-    alt_est_pct_lt_z_clip = _fns.when(
-        alt_est_pct_lt_z < _fns.lit(0), _fns.lit(0)
-    ).otherwise(
-        _fns.when(alt_est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
-            alt_est_pct_lt_z
-        )
-    )
-
-    # This is the total p_hat value for num_decoys decoy rows
-    alt_sigma_p_hat = _fns.col("__num_decoys") * alt_est_pct_lt_z_clip
 
     # Important, this must LAG by one row, as the p_hat contribution
     # of this block's decoys doesn't come until the next block (under
@@ -478,29 +452,28 @@ def compute_mixmax_spark_blocking_local(
 
             # Total less than or equal to the previous block's decoys (which are only being accounted
             # for with these targets, under the alternative anti-conservative assumption).
-            alt_n_w_le_z = n_w_lt[
-                i
-            ]  # assuming this block's targets are greater than all its decoys
-            alt_n_z_le_z = n_z_lt[i - 1] + decs[i - 1] if i > 0 else 0
+            # (assuming each block's targets are greater than all its decoys)
+            alt_n_w_le_z = n_w_lt[i]
 
             # Important! The number of decoys counted in this block needs to be decs[i - 1]
             # to ensure we lag the decoys to "come after" the block where they're recorded!
-            if alt_n_z_le_z > 0 and i > 0:
+            alt_n_z = decs[i - 1] if i > 0 else 0
+
+            alt_n_z_le_z = n_z_lt[i - 1]
+            alt_sigma_p_hat = 0.0
+            for _ in np.arange(0, alt_n_z):
+                alt_n_z_le_z += 1
                 alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
-                    pi1 * alt_n_z_le_z
+                    pi1 * n_z_le_z
                 )
-                alt_sigma_p_hat = decs[i - 1] * min(
-                    1.0, max(0.0, alt_est_pct_lt_z)
-                )
-            else:
-                alt_sigma_p_hat = 0.0
+                alt_sigma_p_hat += min(1.0, max(0.0, alt_est_pct_lt_z))
 
             alt_e1_cum += alt_sigma_p_hat * pi1
 
             alt_n_w_ge_w += n_w
 
             # lagging cumulative sum
-            alt_n_z_ge_w += decs[i - 1] if i > 0 else 0
+            alt_n_z_ge_w += alt_n_z
 
             if alt_n_w_ge_w > 0:
                 alt_fdr[i] = min(
