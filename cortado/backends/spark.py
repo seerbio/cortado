@@ -262,18 +262,27 @@ def compute_mixmax_fdr_spark_blocking(
     # Alternatively, assume that all the targets in the block have the best score, and all
     # the decoys have the worst score.
 
+    # Must include an _extra_ row because we count the decoys one block later!
+    alt_lt: _WindowSpec = best_to_worst.rowsBetween(
+        0, _Window.unboundedFollowing
+    )
+    alt_n_z_lt: _Col = _fns.coalesce(n_z.over(alt_lt), _fns.lit(0))
+
     alt_n_w_le_z: _Col = n_w_lt
 
     alt_n_w_ge_w: _Col = n_w_gt + _fns.col("__num_targets")
     alt_n_z_ge_w: _Col = n_z_gt
 
-    alt_sigma_p_hat = compute_sigma_p_hat(
-        pi0, pi1, alt_n_w_le_z, n_z_lt, _fns.col("__num_decoys")
-    )
-
     # Important, this must LAG by one row, as the p_hat contribution
     # of this block's decoys doesn't come until the next block (under
-    # this alternate, liberal assumption)
+    # the alternate, liberal assumption)
+    alt_sigma_p_hat = compute_sigma_p_hat(
+        pi0,
+        pi1,
+        alt_n_w_le_z,
+        alt_n_z_lt,
+        _fns.lag("__num_decoys", 1, default=0).over(best_to_worst),
+    )
     alt_e1_cum: _Col = _fns.sum(alt_sigma_p_hat * pi1).over(
         best_to_worst.rowsBetween(_Window.unboundedPreceding, -1)
     )
