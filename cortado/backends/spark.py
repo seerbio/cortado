@@ -15,6 +15,7 @@ from pyspark.sql import Column as _Col
 from pyspark.sql import DataFrame as _PsDataframe
 from pyspark.sql import Window as _Window, WindowSpec as _WindowSpec
 from pyspark.sql import functions as _fns
+from pyspark.sql.types import FloatType as _FloatType
 
 from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
 
@@ -237,23 +238,29 @@ def compute_mixmax_fdr_spark_blocking(
     # the targets have the worst score.
 
     n_w_le_z: _Col = n_w_lt + _fns.col("__num_targets")
-    n_z_le_z: _Col = n_z_lt + _fns.col("__num_decoys")
+    # n_z_le_z: _Col = n_z_lt + _fns.col("__num_decoys")
 
     n_w_ge_w: _Col = n_w_gt + _fns.col("__num_targets")
     n_z_ge_w: _Col = n_z_gt + _fns.col("__num_decoys")
 
-    est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
+    # est_pct_lt_z: _Col = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
+    #
+    # est_pct_lt_z_clip = _fns.when(
+    #     est_pct_lt_z < _fns.lit(0), _fns.lit(0)
+    # ).otherwise(
+    #     _fns.when(est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
+    #         est_pct_lt_z
+    #     )
+    # )
+    #
+    # # This is the total p_hat value for num_decoys decoy rows
+    # sigma_p_hat = _fns.col("__num_decoys") * est_pct_lt_z_clip
 
-    est_pct_lt_z_clip = _fns.when(
-        est_pct_lt_z < _fns.lit(0), _fns.lit(0)
-    ).otherwise(
-        _fns.when(est_pct_lt_z > _fns.lit(1), _fns.lit(1)).otherwise(
-            est_pct_lt_z
-        )
+    # Count all this block's decoys one-by-one to get a better
+    # estimate of sigma_p_hat.
+    sigma_p_hat: _Col = compute_sigma_p_hat(
+        pi0, pi1, n_w_le_z, n_z_lt, _fns.col("__num_decoys")
     )
-
-    # This is the total p_hat value for num_decoys decoy rows
-    sigma_p_hat = _fns.col("__num_decoys") * est_pct_lt_z_clip
 
     e1_cum: _Col = _fns.sum(sigma_p_hat * pi1).over(
         best_to_worst.rowsBetween(
@@ -337,6 +344,22 @@ def compute_mixmax_fdr_spark_blocking(
         -score_column if desc else score_column,
         dataset.target_column,
     )
+
+
+@_fns.udf(returnType=_FloatType())
+def compute_sigma_p_hat(pi0, pi1, n_w_le_z, n_z_lt_z, n_z):
+    """
+    Spark UDF used to compute sigma_p_hat across blocks of PSMs,
+    each represented by a row in the provided Spark columns.
+    """
+    n_z_le_z = n_z_lt_z
+    sigma_p_hat = 0.0
+    for _ in np.arange(0, n_z):
+        n_z_le_z += 1
+        est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
+        sigma_p_hat += min(1.0, max(0.0, est_pct_lt_z))
+
+    return sigma_p_hat
 
 
 def compute_mixmax_spark_blocking_local(

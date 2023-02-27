@@ -110,6 +110,18 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
         ]
     )
 
+    # Sanity check
+    assert all(
+        np.isfinite(qvals["q-value"])
+        & (0 <= qvals["q-value"])
+        & (qvals["q-value"] <= 1)
+    ), "Invalid q-value!"
+    assert all(
+        np.isfinite(qvals["q-value_lwr"])
+        & (0 <= qvals["q-value_lwr"])
+        & (qvals["q-value_lwr"] <= 1)
+    ), "Invalid q-value_lwr!"
+
     # Assert our estimates give proper lower/upper bounds
     assert all(
         qvals["q-value_lwr"] <= qvals["q-value"]
