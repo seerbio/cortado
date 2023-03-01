@@ -473,7 +473,7 @@ def compute_mixmax_spark_blocking_local(
             for _ in np.arange(0, alt_n_z):
                 alt_n_z_le_z += 1
                 alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
-                    pi1 * n_z_le_z
+                    pi1 * alt_n_z_le_z
                 )
                 alt_sigma_p_hat += min(1.0, max(0.0, alt_est_pct_lt_z))
 
