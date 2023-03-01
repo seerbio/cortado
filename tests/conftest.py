@@ -41,6 +41,7 @@ def spark_session(request):
         ("multifile_real_psms", dict(score_column="xCorrModel", desc=False)),
         ("asc_psms", dict(desc=False)),
         ("desc_psms", dict(desc=True)),
+        ("bad_tgts", dict(desc=False)),
     ]
 )
 def dataset_info(request):
@@ -278,6 +279,39 @@ def desc_psms(asc_scores, spark_session) -> PsmDataset:
     assert (
         df[df["tgt"]].mean()["score"] < df[~df["tgt"]].mean()["score"]
     ), "Scores are not descending!!"
+
+    return PsmDataset(
+        spark_session.createDataFrame(df),
+        target_column="tgt",
+        spectrum_columns="spec",
+        score_columns="score",
+        peptide_column="pep",
+        protein_column="prot",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
+def bad_tgts(spark_session) -> PsmDataset:
+    """PsmDataset with some very bad targets (worse than all decoys) (ascending score)"""
+    rand = np.random.RandomState(0)
+
+    scores = (
+        [(s, True) for s in rand.randn(16)]
+        + [(s, False) for s in (rand.randn(32) - 2)]
+        + [(s, True) for s in (rand.randn(16) - 4)]
+    )
+
+    df = pd.DataFrame(
+        [
+            {"score": s, "tgt": t, "spec": i, "pep": i, "prot": ""}
+            for (i, (s, t)) in enumerate(scores)
+        ]
+    )
+
+    assert (
+        df[df["tgt"]].mean()["score"] > df[~df["tgt"]].mean()["score"]
+    ), "Scores are not ascending!!"
 
     return PsmDataset(
         spark_session.createDataFrame(df),
