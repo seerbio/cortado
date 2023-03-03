@@ -8,10 +8,8 @@ import pyspark.sql
 import pytest
 
 from cortado.backends.crema import run_crema
-from cortado.backends.spark import (
-    compute_mixmax_fdr_spark_blocking,
+from cortado.backends.blocking import (
     compute_mixmax_spark_blocking_local,
-    fdr_bounds_to_qvalues,
 )
 
 
@@ -25,14 +23,7 @@ _ns = [2, 8, 128, 2048]
     ["num_blocks"],
     [(x,) for x in _ns],
 )
-@pytest.mark.parametrize(
-    ["fn"],
-    [
-        (compute_mixmax_fdr_spark_blocking,),
-        (compute_mixmax_spark_blocking_local,),
-    ],
-)
-def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
+def test_spark_blocking_mixmax(request, dataset_info, num_blocks):
     """
     Test that Spark mixmax impl is consistent with `crema`.
     Does NOT test pi0 estimation!!
@@ -58,7 +49,7 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks, fn):
 
     # Run underlying FDR algorithm with crema's pi0 estimate
     print(f"Running Spark mixmax with pi0 == {crema_pi0 :.03f}")
-    qvals: pyspark.sql.DataFrame = fn(
+    qvals: pyspark.sql.DataFrame = compute_mixmax_spark_blocking_local(
         dataset=dataset,
         **dataset_kws,
         pi0=crema_pi0,

@@ -1,5 +1,10 @@
 """
 `cortado.utils`: shared utility implementations
+
+Note that the current FDR-to-q-value implementations use pure
+Spark SQL window functions which may be extremely slow!!
+These are maintained as (tested) reference implementations
+that should be scalable, if inefficient.
 """
 
 from typing import Union as _Union

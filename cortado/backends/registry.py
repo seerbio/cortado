@@ -5,15 +5,13 @@
 import logging as _logging
 
 from .crema import run_crema as _run_crema
-from .spark import run_spark_blocking as _run_spark_blocking
-from .spark import run_spark_blocking_local as _run_spark_blocking_local
+from .blocking import run_blocking_mixmax as _run_blocking_mixmax
 
 _logger = _logging.getLogger(__name__)
 
 _backends = {
     "crema": _run_crema,
-    "spark_blocking": _run_spark_blocking,
-    "spark_blocking_local": _run_spark_blocking_local,
+    "blocking_mixmax": _run_blocking_mixmax,
 }
 
 
