@@ -1,12 +1,13 @@
 """
-Tests for the `crema` backend
+test_crema: specific tests for crema backend
 """
 
 import numpy as np
-
-from crema.qvalues import _fdr2qvalue
+import pytest
 
 from cortado.backends.crema import run_crema
+from crema.qvalues import _fdr2qvalue
+from wheely.mammoth import PsmDataset
 
 
 def test_crema_mixmax_reference(dataset_info):
@@ -108,4 +109,33 @@ def test_crema_mixmax_reference(dataset_info):
         exp_df["q-value"],
         exp_df["expected q-value"],
         atol=0.0001,
+    )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "score_columns",
+        "spectrum_columns",
+        "target_column",
+        "peptide_column",
+        "protein_column",
+    ],
+)
+def test_crema_dupe_cols(simple_psms: PsmDataset, field):
+    """
+    Test that the crema backend handles a score column name
+    that's also in various dataset fields.
+    """
+    score_column = getattr(simple_psms, field)
+
+    try:
+        assert not isinstance(score_column, str)
+        score_column = next(iter(score_column))
+    except (AssertionError, TypeError):
+        pass
+
+    run_crema(
+        simple_psms,
+        score_column=score_column,
     )

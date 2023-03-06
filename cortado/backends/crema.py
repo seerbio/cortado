@@ -56,6 +56,18 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
         )
     tgt_column = dataset.target_column
 
+    columns = {
+        tgt_column,
+        dataset.peptide_column,
+        *dataset.spectrum_columns,
+        dataset.protein_column,  # suboptimal to collect this with everything else!
+        *dataset.score_columns,  # suboptimal to collect this with everything else!
+        score_column,
+    }
+    assert (
+        "__score" not in columns
+    ), 'Dataset used reserved column name "__score"!'
+
     # Frame of sorted (score, target) pairs.
     # qvalues.py::mixmax expected combined_sorted scores
     # to be sorted from best to worst, but requires descending
@@ -65,14 +77,7 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
             (_col(score_column) if not desc else (-_col(score_column))).alias(
                 "__score"
             ),
-            tgt_column,
-            dataset.peptide_column,
-            *dataset.spectrum_columns,
-            dataset.protein_column,  # suboptimal to collect this with everything else!
-            *{
-                *dataset.score_columns,  # suboptimal to collect this with everything else!
-                score_column,
-            },
+            *columns,
         ]
     ).sort("__score", ascending=False)
 
@@ -104,6 +109,10 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     result_df["q-value"] = _pd.Series(qvals[::-1])
 
     assert "q-value" in result_df.columns
+
+    assert not any(
+        result_df.columns.duplicated()
+    ), "Got duplicate columns! Columns=" + str(result_df.columns)
 
     result_spark_df = score_tgt.sparkSession.createDataFrame(
         result_df, verifySchema=False
