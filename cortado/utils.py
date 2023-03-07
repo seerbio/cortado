@@ -7,12 +7,27 @@ These are maintained as (tested) reference implementations
 that should be scalable, if inefficient.
 """
 
+import logging as _logging
 from typing import Union as _Union
 
-from pyspark.sql import DataFrame as _PsDF
+from pyspark.sql import DataFrame as _PsDF, Column as _Col
 from pyspark.sql import Column as _PsCol
 from pyspark.sql import Window as _PsWindow
 import pyspark.sql.functions as _fns
+
+from wheely.mammoth import PsmDataset as _PsmDataset
+
+_logger = _logging.getLogger(__name__)
+
+
+def estimate_pi0(
+    dataset: _PsmDataset, score_column: _Union[str, _Col], desc: bool = False
+):
+    """
+    Estimate the value of pi0 for the provided dataset, using the given score and direction.
+    """
+    _logger.warning("TODO: estimate pi0! Using pi0=0.99 for now")
+    return 0.99
 
 
 def select_fdr_from_qvalue_sorted(

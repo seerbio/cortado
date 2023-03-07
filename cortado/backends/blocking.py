@@ -17,6 +17,7 @@ from pyspark.sql.types import FloatType as _FloatType
 
 from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
 
+from cortado.utils import estimate_pi0
 from crema.qvalues import _fdr2qvalue
 
 from wheely.mammoth import (
@@ -30,10 +31,22 @@ _mixmax = "mixmax"
 
 
 def run_blocking_mixmax(
-    dataset: _PsmDataset, score_column: str, desc=False, **kwargs
+    dataset: _PsmDataset, score_column: _Union[str, _Col], desc=False, **kwargs
 ) -> _ConfidenceDataset:
     """
     Estimate FDR using Spark to down-sample, then invoke an efficient driver-local implementation.
+
+    Parameters
+    ----------
+    dataset: PsmDataset
+        The dataset over which to estimate _q_-values
+    score_column: str or pyspark.sql.Column
+        The column to use for ranking PSMs and estimating _q_-values
+    desc: boolean, optional
+        True if lower score values should be considered better. Default: False
+    num_blocks:
+        The number of blocks into which PSMs will be sampled prior to estimating _q_-values.
+        Default: 100,000
     """
     # If not specified this will "just work", but we pop it just in case
     method = kwargs.pop("method", _mixmax)
@@ -68,32 +81,6 @@ def run_blocking_mixmax(
         protein_column=dataset.protein_column,
         protein_delim=dataset.protein_delim,
     )
-
-
-def estimate_pi0(
-    dataset: _PsmDataset, score_column: _Union[str, _Col], desc: bool = False
-):
-    """
-    Estimate the value of pi0 for the provided dataset, using the given score and direction.
-    """
-    _logger.warning("TODO: estimate pi0! Using pi0=0.99 for now")
-    return 0.99
-
-
-@_fns.udf(returnType=_FloatType())
-def compute_sigma_p_hat(pi0, pi1, n_w_le_z, n_z_lt_z, n_z):
-    """
-    Spark UDF used to compute sigma_p_hat across blocks of PSMs,
-    each represented by a row in the provided Spark columns.
-    """
-    n_z_le_z = n_z_lt_z
-    sigma_p_hat = 0.0
-    for _ in np.arange(0, n_z):
-        n_z_le_z += 1
-        est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
-        sigma_p_hat += min(1.0, max(0.0, est_pct_lt_z))
-
-    return sigma_p_hat
 
 
 def compute_mixmax_spark_blocking_local(

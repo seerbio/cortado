@@ -126,7 +126,7 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks):
         err_msg="Score arrays differed",
     )
 
-    # Assert our estimates bound crema's, but allowing an 0.01% FDR absolute error at the endpoints
+    # Assert our estimates bound crema's, but allowing an 0.015% FDR absolute error at the endpoints
     assert all(
         (
             (exp_df["q-value"] >= qvals["q-value_lwr"])
