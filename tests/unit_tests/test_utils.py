@@ -5,10 +5,30 @@ Unit tests for `cortado.utils`.
 import numpy as np
 import pandas as pd
 
+from cortado.backends.crema import run_crema
 from cortado.utils import (
+    estimate_pi0,
     select_fdr_from_qvalue_sorted,
     select_fdr_from_qvalue_unsorted,
 )
+
+
+def test_estimate_pi0(dataset_info):
+    """
+    Check that pi0 estimation is at least plausible in various cases.
+    """
+    dataset, dataset_kws = dataset_info
+
+    score_col = dataset_kws["score_column"]
+    desc = dataset_kws["desc"]
+
+    # We could be more efficient and just run the pi0 method, but this
+    # wrapper does all the heavy lifting to invoke crema correctly
+    crema_pi0 = run_crema(dataset, score_col, desc, method="mixmax").pi0
+
+    pi0 = estimate_pi0(dataset, score_column=score_col, desc=desc)
+
+    np.testing.assert_allclose(pi0, crema_pi0, atol=0.0015)
 
 
 def assert_qvalue_properties(qvals):
