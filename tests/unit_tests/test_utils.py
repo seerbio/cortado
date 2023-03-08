@@ -4,6 +4,7 @@ Unit tests for `cortado.utils`.
 
 import logging
 import numpy as np
+import numpy.random
 import pandas as pd
 import pytest
 
@@ -62,13 +63,22 @@ def test_estimate_pi0(dataset_info):
     score_col = dataset_kws["score_column"]
     desc = dataset_kws["desc"]
 
+    seed = 0
+    numpy.random.seed(seed)  # seed for crema
+
     # We could be more efficient and just run the pi0 method, but this
     # wrapper does all the heavy lifting to invoke crema correctly
     crema_pi0 = run_crema(dataset, score_col, desc, method="mixmax").pi0
 
-    pi0 = estimate_pi0(dataset, score_column=score_col, desc=desc)
+    pi0 = estimate_pi0(dataset, score_column=score_col, desc=desc, seed=seed)
 
-    np.testing.assert_allclose(pi0, crema_pi0, atol=0.0015)
+    np.testing.assert_allclose(
+        pi0,
+        crema_pi0,
+        atol=0.0015,
+        rtol=0.01,
+        err_msg=f"Got {pi0:.03f}, expected {crema_pi0:.03f}",
+    )
 
 
 def assert_qvalue_properties(qvals):

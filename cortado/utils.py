@@ -84,11 +84,10 @@ def estimate_pi0(
 
     data = subset.data.select(score_column, subset.targets).toPandas()
 
-    # We must sort best-to-worst, but we actually need it to always be an *ascending*
-    # sort due to the specific implementation in the _estimate_pi0 function.
-    if ~desc:
-        data[score_column] = -1 * data[score_column]
-    data.sort_values(score_column, ascending=True, ignore_index=True)
+    # We must sort best-to-worst
+    data.sort_values(
+        score_column, ascending=desc, ignore_index=True, inplace=True
+    )
 
     score = data[score_column]
     target = data[dataset.target_column]
@@ -116,18 +115,19 @@ def estimate_pi0(
         cur_score = score
     pval_list = _np.array(pval_list) / n_decoys
 
-    _logger.info("pval_list=%s", pval_list)  # TODO
-    # _logger.debug("pval_list=%s", pval_list)
+    _logger.debug("pval_list=%s", pval_list)
 
-    return _estimate_pi0(pval_list)
+    return _estimate_pi0(pval_list, seed=seed)
 
 
 @_njit
-def _estimate_pi0(pval_list):
+def _estimate_pi0(pval_list, seed=None):
     """
     Code adapted from `crema.qvalues` used under Apache 2 license:
     https://github.com/Noble-Lab/crema/blob/811b26f2cb0ebb5a8f4228a1022046fd1ca94b42/LICENSE
     """
+    _np.random.seed(seed)
+
     num_lambda = 100
     max_lambda = 0.5
     num_boot = 100
@@ -160,6 +160,7 @@ def _estimate_pi0(pval_list):
 
     mse_list = _np.zeros(len(pi0s_list))
     max_size = 1000
+
     # Examine which lambda level that is most stable under bootstrap
     for i in range(0, num_boot):
         # Create an array of bootstrapped p-values, and sort in ascending order.
