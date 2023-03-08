@@ -133,7 +133,8 @@ def _estimate_pi0(pval_list, seed=None):
     Code adapted from `crema.qvalues` used under Apache 2 license:
     https://github.com/Noble-Lab/crema/blob/811b26f2cb0ebb5a8f4228a1022046fd1ca94b42/LICENSE
     """
-    _np.random.seed(seed)
+    if seed is not None:
+        _np.random.seed(seed)
 
     num_lambda = 100
     max_lambda = 0.5

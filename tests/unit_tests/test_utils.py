@@ -90,7 +90,14 @@ def test_estimate_pi0(dataset_info):
         (0.99,),
         (0.90,),
         (0.80,),
+        (0.75,),
         (0.67,),
+        (0.50,),
+        (0.33,),
+        (0.25,),
+        (0.10,),
+        (0.05,),
+        (0.01,),
     ],
 )
 def test_estimate_pi0_subset(dataset_info, subset_size_ratio):
@@ -118,19 +125,19 @@ def test_estimate_pi0_subset(dataset_info, subset_size_ratio):
 
     _logger.info("Using subset_size=%d", subset_size)
 
-    # Compute an absolute error bound based on the ratio. The worst case
-    # is biased sampling where we exclude only correct targets and nothing
-    # else; assert we (at most) get as bad as that, but allow rounding
-    # error of roughly one extra PSM (assuming 1:1 ratio of targets:decoys).
-    atol = (1 - subset_size_ratio) + 2 / subset_size
-    _logger.info("Corresponding error bound is +/- %.03f", atol)
-
     seed = 0
     numpy.random.seed(seed)  # seed for crema
 
     # We could be more efficient and just run the pi0 method, but this
     # wrapper does all the heavy lifting to invoke crema correctly
+    # Note: this on the WHOLE DATASET!
     crema_pi0 = run_crema(dataset, score_col, desc, method="mixmax").pi0
+
+    # Compute an absolute error bound based on the ratio. The worst case
+    # is biased sampling where we exclude only correct targets and nothing
+    # else; assert we (at most) get half as bad as that.
+    atol = (1 - subset_size_ratio) / 2
+    _logger.info("Error bound for this size and ratio is +/- %.03f", atol)
 
     pi0 = estimate_pi0(
         dataset,
@@ -144,6 +151,7 @@ def test_estimate_pi0_subset(dataset_info, subset_size_ratio):
         pi0,
         crema_pi0,
         atol=atol,
+        rtol=0.01,  # rtol is added to atol; this allows 1% rounding error near the endpoint
         err_msg=f"Got {pi0:.03f}, expected {crema_pi0:.03f}",
     )
 
