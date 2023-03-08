@@ -3,6 +3,7 @@ Unit tests for `cortado.utils`.
 """
 
 import logging
+
 import numpy as np
 import numpy.random
 import pandas as pd
@@ -16,6 +17,8 @@ from cortado.utils import (
     select_fdr_from_qvalue_sorted,
     select_fdr_from_qvalue_unsorted,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 @pytest.mark.parametrize("size", [None, 0, -1, 0.1, 1e-2, -1e2, ""])
@@ -77,6 +80,70 @@ def test_estimate_pi0(dataset_info):
         crema_pi0,
         atol=0.0015,
         rtol=0.01,
+        err_msg=f"Got {pi0:.03f}, expected {crema_pi0:.03f}",
+    )
+
+
+@pytest.mark.parametrize(
+    ["subset_size_ratio"],
+    [
+        (0.99,),
+        (0.90,),
+        (0.80,),
+        (0.67,),
+    ],
+)
+def test_estimate_pi0_subset(dataset_info, subset_size_ratio):
+    """
+    Check that pi0 estimation is at least plausible at various subset sizes.
+    """
+    dataset, dataset_kws = dataset_info
+
+    score_col = dataset_kws["score_column"]
+    desc = dataset_kws["desc"]
+
+    n = dataset.data.count()
+    subset_size = int(subset_size_ratio * n)
+
+    _logger.info("Dataset has %d PSMs", n)
+
+    if subset_size >= n:
+        pytest.skip(
+            f"Subset size is too big: {subset_size} ({subset_size_ratio=})"
+        )
+    if subset_size < 16:
+        pytest.skip(
+            f"Subset size is too small: {subset_size} ({subset_size_ratio=})"
+        )
+
+    _logger.info("Using subset_size=%d", subset_size)
+
+    # Compute an absolute error bound based on the ratio. The worst case
+    # is biased sampling where we exclude only correct targets and nothing
+    # else; assert we (at most) get as bad as that, but allow rounding
+    # error of roughly one extra PSM (assuming 1:1 ratio of targets:decoys).
+    atol = (1 - subset_size_ratio) + 2 / subset_size
+    _logger.info("Corresponding error bound is +/- %.03f", atol)
+
+    seed = 0
+    numpy.random.seed(seed)  # seed for crema
+
+    # We could be more efficient and just run the pi0 method, but this
+    # wrapper does all the heavy lifting to invoke crema correctly
+    crema_pi0 = run_crema(dataset, score_col, desc, method="mixmax").pi0
+
+    pi0 = estimate_pi0(
+        dataset,
+        subset_size=subset_size,
+        score_column=score_col,
+        desc=desc,
+        seed=seed,
+    )
+
+    np.testing.assert_allclose(
+        pi0,
+        crema_pi0,
+        atol=atol,
         err_msg=f"Got {pi0:.03f}, expected {crema_pi0:.03f}",
     )
 

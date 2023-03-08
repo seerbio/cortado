@@ -252,7 +252,7 @@ def asc_psms(asc_scores, spark_session) -> PsmDataset:
     )
 
     assert (
-        df[df["tgt"]].mean()["score"] > df[~df["tgt"]].mean()["score"]
+        df[df["tgt"]]["score"].mean() > df[~df["tgt"]]["score"].mean()
     ), "Scores are not ascending!!"
 
     return PsmDataset(
@@ -277,7 +277,7 @@ def desc_psms(asc_scores, spark_session) -> PsmDataset:
     )
 
     assert (
-        df[df["tgt"]].mean()["score"] < df[~df["tgt"]].mean()["score"]
+        df[df["tgt"]]["score"].mean() < df[~df["tgt"]]["score"].mean()
     ), "Scores are not descending!!"
 
     return PsmDataset(
@@ -293,7 +293,13 @@ def desc_psms(asc_scores, spark_session) -> PsmDataset:
 
 @pytest.fixture
 def bad_tgts(spark_session) -> PsmDataset:
-    """PsmDataset with some very bad targets (worse than all decoys) (ascending score)"""
+    """
+    PsmDataset (ascending score) with some very bad targets.
+
+    This can trigger some corner cases but violates assumptions
+    of some FDR methods, as it's assumed that incorrect targets
+    should have the same distribution of scores as decoys.
+    """
     rand = np.random.RandomState(0)
 
     scores = (
@@ -310,7 +316,7 @@ def bad_tgts(spark_session) -> PsmDataset:
     )
 
     assert (
-        df[df["tgt"]].mean()["score"] > df[~df["tgt"]].mean()["score"]
+        df[df["tgt"]]["score"].mean() > df[~df["tgt"]]["score"].mean()
     ), "Scores are not ascending!!"
 
     return PsmDataset(

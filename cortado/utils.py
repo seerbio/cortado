@@ -45,7 +45,7 @@ def sample(
     # one target and one decoy, what mokapot does from there is on it.
     if not 0 < frac < 1 or int(frac * size) <= 2:
         _logger.info(
-            f"Using full list for training ({subset_size=} {size=} {frac=:0.03f})"
+            f"Using full list instead of subset ({subset_size=} {size=} {frac=:0.03f})"
         )
         return dataset
 
@@ -82,11 +82,18 @@ def estimate_pi0(
 
     subset = sample(dataset, subset_size, seed=seed)
 
+    _logger.info(
+        "Estimating pi0 from %d PSMs (subset_size=%d)",
+        subset.data.count(),
+        subset_size,
+    )
+
     data = subset.data.select(score_column, subset.targets).toPandas()
 
-    # We must sort best-to-worst
-    data.sort_values(
-        score_column, ascending=desc, ignore_index=True, inplace=True
+    # We must sort best-to-worst; use sample() to shuffle input first (in case we're not working
+    # on a subset).
+    data = data.sample(frac=1, replace=False, random_state=seed).sort_values(
+        score_column, ascending=desc, ignore_index=True
     )
 
     score = data[score_column]
