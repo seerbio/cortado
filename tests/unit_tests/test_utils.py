@@ -118,7 +118,7 @@ def test_estimate_pi0_subset(dataset_info, subset_size_ratio):
         pytest.skip(
             f"Subset size is too big: {subset_size} ({subset_size_ratio=})"
         )
-    if subset_size < 16:
+    if subset_size < 20:
         pytest.skip(
             f"Subset size is too small: {subset_size} ({subset_size_ratio=})"
         )
@@ -135,8 +135,10 @@ def test_estimate_pi0_subset(dataset_info, subset_size_ratio):
 
     # Compute an absolute error bound based on the ratio. The worst case
     # is biased sampling where we exclude only correct targets and nothing
-    # else; assert we (at most) get half as bad as that.
-    atol = (1 - subset_size_ratio) / 2
+    # else; assert we have (at most) 20% of the worst case; note that this
+    # relies on the subset_size condition above, as estimates get significantly
+    # noisier at small subset sizes.
+    atol = (1 - subset_size_ratio) / 5
     _logger.info("Error bound for this size and ratio is +/- %.03f", atol)
 
     pi0 = estimate_pi0(
@@ -152,7 +154,7 @@ def test_estimate_pi0_subset(dataset_info, subset_size_ratio):
         crema_pi0,
         atol=atol,
         rtol=0.01,  # rtol is added to atol; this allows 1% rounding error near the endpoint
-        err_msg=f"Got {pi0:.03f}, expected {crema_pi0:.03f}",
+        err_msg=f"Estimated {pi0:.03f} but expected {crema_pi0:.03f} to match Crema!",
     )
 
 
