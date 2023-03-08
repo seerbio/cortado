@@ -41,7 +41,6 @@ def spark_session(request):
         ("multifile_real_psms", dict(score_column="xCorrModel", desc=False)),
         ("asc_psms", dict(desc=False)),
         ("desc_psms", dict(desc=True)),
-        ("bad_tgts", dict(desc=False)),
     ]
 )
 def dataset_info(request):

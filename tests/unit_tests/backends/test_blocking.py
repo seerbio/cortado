@@ -13,22 +13,37 @@ from cortado.backends.blocking import (
 )
 
 
-# TODO: test pi0 estimation
-
-
 _ns = [2, 8, 128, 2048]
 
 
-@pytest.mark.parametrize(
-    ["num_blocks"],
-    [(x,) for x in _ns],
-)
+@pytest.fixture(params=_ns)
+def num_blocks(request):
+    return request.param
+
+
 def test_spark_blocking_mixmax(request, dataset_info, num_blocks):
     """
     Test that Spark mixmax impl is consistent with `crema`.
     Does NOT test pi0 estimation!!
     """
     dataset, dataset_kws = dataset_info
+    N = dataset.data.count()
+    if num_blocks > N and num_blocks != min(filter(lambda n: n > N, _ns)):
+        pytest.skip(
+            f"Skipping num_blocks = {num_blocks} for {request.node.name}"
+            "because it will be the same as a smaller setting."
+        )
+
+    _test_spark_blocking_mixmax(dataset, num_blocks, **dataset_kws)
+
+
+def test_spark_blocking_mixmax_bad_tgts(request, bad_tgts, num_blocks):
+    """
+    Test spark-blocking impls with a dataset that violates assumptions
+    by having some very-low-scoring targets; this checks a corner case
+    that lead to occasional crashes during development.
+    """
+    dataset = bad_tgts
 
     N = dataset.data.count()
     if num_blocks > N and num_blocks != min(filter(lambda n: n > N, _ns)):
@@ -36,6 +51,19 @@ def test_spark_blocking_mixmax(request, dataset_info, num_blocks):
             f"Skipping num_blocks = {num_blocks} for {request.node.name}"
             "because it will be the same as a smaller setting."
         )
+
+    _test_spark_blocking_mixmax(
+        dataset,
+        num_blocks,
+        score_column=dataset.score_columns[0],
+        desc=False,
+    )
+
+
+def _test_spark_blocking_mixmax(dataset, num_blocks, **dataset_kws):
+    """
+    Actually perform the test of a blocking mixmax backend
+    """
 
     score_col = dataset_kws["score_column"]
     desc = dataset_kws["desc"]
