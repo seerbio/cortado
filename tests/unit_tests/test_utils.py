@@ -2,15 +2,55 @@
 Unit tests for `cortado.utils`.
 """
 
+import logging
 import numpy as np
 import pandas as pd
+import pytest
 
 from cortado.backends.crema import run_crema
+import cortado.utils
 from cortado.utils import (
+    sample,
     estimate_pi0,
     select_fdr_from_qvalue_sorted,
     select_fdr_from_qvalue_unsorted,
 )
+
+
+@pytest.mark.parametrize("size", [None, 0, -1, 0.1, 1e-2, -1e2, ""])
+def test_subset_size_fallback(real_psms, size, caplog):
+    """
+    Test that subset size being specified as None or out of bounds
+    results in returning the entire set. Note that all falsey values
+    (e.g. `""`) will be treated the same as None/zero.
+    """
+    caplog.set_level(logging.INFO, cortado.utils.__name__)
+
+    res = sample(
+        real_psms,
+        subset_size=size,
+        seed=0,  # force deterministic sampling for unit test
+    )
+
+    assert res.data.count() == real_psms.data.count()
+
+    assert any(
+        m.startswith("Using full") for m in caplog.messages
+    ), "Didn't get expected log message!"
+
+
+@pytest.mark.parametrize("size", ["empty"])
+def test_subset_size_invalid(real_psms, size, caplog):
+    """
+    Test that subset size being specified as None or out of bounds
+    results in training on the entire set.
+    """
+    with pytest.raises(TypeError):
+        sample(
+            real_psms,
+            subset_size=size,
+            seed=0,  # force deterministic sampling for unit test
+        )
 
 
 def test_estimate_pi0(dataset_info):

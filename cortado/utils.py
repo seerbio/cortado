@@ -8,8 +8,13 @@ that should be scalable, if inefficient.
 """
 
 import logging as _logging
-from typing import Union as _Union
+from typing import (
+    Optional as _Optional,
+    Union as _Union,
+)
 
+from numba import njit as _njit
+import numpy as _np
 from pyspark.sql import DataFrame as _PsDF, Column as _Col
 from pyspark.sql import Column as _PsCol
 from pyspark.sql import Window as _PsWindow
@@ -20,14 +25,161 @@ from wheely.mammoth import PsmDataset as _PsmDataset
 _logger = _logging.getLogger(__name__)
 
 
+def sample(
+    dataset: _PsmDataset,
+    subset_size: _Optional[int],
+    seed: _Optional[int] = None,
+):
+    """
+    Return a dataset that's sub-sampled to the given size.
+    If `subset_size` is zero or `None` the entire dataset will be
+    returned.
+    """
+    subset_size = subset_size or 0
+
+    size = dataset.data.count()
+    frac = subset_size / size
+
+    # Check for in-bounds, both in fraction and absolute size.
+    # Using 2 as the size min is very liberal, but we need at least
+    # one target and one decoy, what mokapot does from there is on it.
+    if not 0 < frac < 1 or int(frac * size) <= 2:
+        _logger.info(
+            f"Using full list for training ({subset_size=} {size=} {frac=:0.03f})"
+        )
+        return dataset
+
+    return dataset.with_data(
+        dataset.data.sampleBy(
+            dataset.targets.astype("boolean"),
+            {label: frac for label in (True, False)},
+            seed=seed,
+        )
+    )
+
+
 def estimate_pi0(
-    dataset: _PsmDataset, score_column: _Union[str, _Col], desc: bool = False
+    dataset: _PsmDataset,
+    score_column: _Union[str, _Col],
+    desc: bool = False,
+    subset_size: int = 100_000,
+    seed=None,
 ):
     """
     Estimate the value of pi0 for the provided dataset, using the given score and direction.
+
+    Parameters
+    ----------
+    dataset: PsmDataset
+        The dataset over which to estimate _q_-values
+    score_column: str or pyspark.sql.Column
+        The column to use for ranking PSMs and estimating _q_-values
+    desc: boolean, optional
+        True if lower score values should be considered better. Default: False
+    subset_size:
+        The (approximate) number of PSMs to sample for pi0 estimation
     """
-    _logger.warning("TODO: estimate pi0! Using pi0=0.99 for now")
-    return 0.99
+
+    subset = sample(dataset, subset_size, seed=seed)
+
+    n_decoys = subset.data.filter(~subset.targets).count()
+
+    data = subset.data.select(score_column, subset.targets).toPandas()
+
+    # Sort best to worst
+    data.sort_values(score_column, ascending=desc)
+
+    score, target = data[[score_column, subset.target_column]]
+
+    return _estimate_pi0(n_decoys, score, target)
+
+
+@_njit
+def _estimate_pi0(
+    n_decoys,
+    score,
+    target,
+):
+    """
+    Code adapted from `crema.qvalues` used under Apache 2 license:
+    https://github.com/Noble-Lab/crema/blob/811b26f2cb0ebb5a8f4228a1022046fd1ca94b42/LICENSE
+
+    Requires scores to be sorted from best to worst.
+    """
+    pval_list = []
+    for score, target in zip(score, target):
+        if target:
+            pos_same += 1
+        else:
+            neg_same += 1
+
+        # TODO Unclear if need if statement. This appears in Percolator code
+        # however, adding it makes Crema and Percolator pValList different length
+        # if curScore != score:
+        for ix in range(0, pos_same):
+            pval_list.append(n_decoys + (neg_same * (ix + 1)) / (pos_same + 1))
+
+        n_decoys += neg_same
+        neg_same = 0
+        pos_same = 0
+        cur_score = score
+    pval_list = _np.array(pval_list) / n_decoys
+    num_lambda = 100
+    max_lambda = 0.5
+    num_boot = 100
+
+    # LOGGER.debug("pval_list=%s", pval_list)
+
+    n_pval = pval_list.size
+    lambda_list = []
+    pi0s_list = []
+    for idx in range(0, num_lambda):
+        cur_lambda = ((idx + 1) / num_lambda) * max_lambda
+
+        # Find the index of the first element in pval_list
+        # that is > lambda.
+        start = _np.searchsorted(pval_list, cur_lambda)
+        W1 = n_pval - start
+        pi0 = W1 / n_pval / (1.0 - cur_lambda)
+
+        if pi0 > 0.0:
+            lambda_list.append(cur_lambda)
+            pi0s_list.append(pi0)
+
+    # LOGGER.debug("%s", lambda_list)
+    # LOGGER.debug("%s", pi0s_list)
+
+    assert len(pi0s_list) != 0, (
+        "Error in the input data: "
+        "too good separation between target and decoy PSMs."
+    )
+
+    minPi0 = min(pi0s_list)
+
+    mse_list = _np.zeros(len(pi0s_list))
+    max_size = 1000
+    # Examine which lambda level that is most stable under bootstrap
+    for i in range(0, num_boot):
+        # Create an array of bootstrapped p-values, and sort in ascending order.
+        num_draw = min(n_pval, max_size)
+        pBoot_list = _np.random.choice(pval_list, size=num_draw, replace=True)
+        pBoot_list.sort()
+
+        for idx in range(0, len(lambda_list)):
+            start = _np.searchsorted(pBoot_list, lambda_list[idx])
+            W1 = num_draw - start
+            pi0Boot = W1 / num_draw / (1.0 - lambda_list[idx])
+
+            # Estimated mean-squared error
+            mse_list[idx] += (pi0Boot - minPi0) * (pi0Boot - minPi0)
+
+    # Which index did the iterator go?
+    minIdx = _np.argmin(mse_list)
+
+    # LOGGER.debug(f"Estimated pi0=%f at lambda=%f (MSE=%f)", pi0s_list[minIdx], lambda_list[minIdx], mse_list[minIdx])
+
+    pi0 = max(min(pi0s_list[minIdx], 1.0), 0.0)
+    return pi0
 
 
 def select_fdr_from_qvalue_sorted(

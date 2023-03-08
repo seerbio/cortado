@@ -5,7 +5,12 @@ be capable of scaling to large datasets, including PSM-level FDR at scale.
 """
 
 import logging as _logging
-from typing import Iterable as _Iterable, Union as _Union
+from typing import (
+    Any as _Any,
+    Dict as _Dict,
+    Iterable as _Iterable,
+    Union as _Union,
+)
 
 import numpy as np
 from numba import njit as _njit
@@ -13,7 +18,6 @@ import numpy as _np
 import pandas as _pd
 from pyspark.sql import Column as _Col
 from pyspark.sql import functions as _fns
-from pyspark.sql.types import FloatType as _FloatType
 
 from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
 
@@ -31,7 +35,11 @@ _mixmax = "mixmax"
 
 
 def run_blocking_mixmax(
-    dataset: _PsmDataset, score_column: _Union[str, _Col], desc=False, **kwargs
+    dataset: _PsmDataset,
+    score_column: _Union[str, _Col],
+    desc=False,
+    pi0_kwargs: _Dict[str, _Any] = dict(),
+    **kwargs,
 ) -> _ConfidenceDataset:
     """
     Estimate FDR using Spark to down-sample, then invoke an efficient driver-local implementation.
@@ -44,6 +52,11 @@ def run_blocking_mixmax(
         The column to use for ranking PSMs and estimating _q_-values
     desc: boolean, optional
         True if lower score values should be considered better. Default: False
+    pi0_kwargs: optional
+        Keyword args to pass to `cortado.utils.estimate_pi0`
+
+        Notable keys:
+        - `subset_size` the (approximate) number of PSMs to sample for pi0 estimation
     num_blocks:
         The number of blocks into which PSMs will be sampled prior to estimating _q_-values.
         Default: 100,000
@@ -56,7 +69,7 @@ def run_blocking_mixmax(
             f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
         )
 
-    pi0 = estimate_pi0(dataset, score_column, desc)
+    pi0 = estimate_pi0(dataset, score_column, desc, **pi0_kwargs)
 
     if pi0 == 1.0:
         # Singular case: all targets are false, all q-values are 1.0
