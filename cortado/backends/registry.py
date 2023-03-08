@@ -5,11 +5,13 @@
 import logging as _logging
 
 from .crema import run_crema as _run_crema
+from .blocking import run_blocking_mixmax as _run_blocking_mixmax
 
 _logger = _logging.getLogger(__name__)
 
 _backends = {
     "crema": _run_crema,
+    "blocking_mixmax": _run_blocking_mixmax,
 }
 
 

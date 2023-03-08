@@ -1,0 +1,378 @@
+"""
+`cortado.backends.mixmax`: Native PySpark implementation of MixMax, built for extreme
+scale. This implementation will be slower than `crema` for small datasets, but should
+be capable of scaling to large datasets, including PSM-level FDR at scale.
+"""
+
+import logging as _logging
+from typing import (
+    Any as _Any,
+    Dict as _Dict,
+    Iterable as _Iterable,
+    Union as _Union,
+)
+
+import numpy as np
+from numba import njit as _njit
+import numpy as _np
+import pandas as _pd
+from pyspark.sql import Column as _Col
+from pyspark.sql import functions as _fns
+
+from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
+
+from cortado.utils import estimate_pi0
+from crema.qvalues import _fdr2qvalue
+
+from wheely.mammoth import (
+    PsmDataset as _PsmDataset,
+    ConfidenceDataset as _ConfidenceDataset,
+)
+
+_logger = _logging.getLogger(__name__)
+
+_mixmax = "mixmax"
+
+
+def run_blocking_mixmax(
+    dataset: _PsmDataset,
+    score_column: _Union[str, _Col],
+    desc=False,
+    pi0_kwargs: _Dict[str, _Any] = dict(),
+    **kwargs,
+) -> _ConfidenceDataset:
+    """
+    Estimate FDR using Spark to down-sample, then invoke an efficient driver-local implementation.
+
+    Parameters
+    ----------
+    dataset: PsmDataset
+        The dataset over which to estimate _q_-values
+    score_column: str or pyspark.sql.Column
+        The column to use for ranking PSMs and estimating _q_-values
+    desc: boolean, optional
+        True if lower score values should be considered better. Default: False
+    pi0_kwargs: optional
+        Keyword args to pass to `cortado.utils.estimate_pi0`
+
+        Notable keys:
+        - `subset_size` the (approximate) number of PSMs to sample for pi0 estimation
+    num_blocks:
+        The number of blocks into which PSMs will be sampled prior to estimating _q_-values.
+        Default: 100,000
+    """
+    # If not specified this will "just work", but we pop it just in case
+    method = kwargs.pop("method", _mixmax)
+
+    if method != _mixmax:
+        raise NotImplementedError(
+            f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
+        )
+
+    pi0 = estimate_pi0(dataset, score_column, desc, **pi0_kwargs)
+
+    if pi0 == 1.0:
+        # Singular case: all targets are false, all q-values are 1.0
+        qval_df = dataset.data.withColumn("q-value", _fns.lit(1.0)).withColumn(
+            "q-value_lwr", _fns.lit(1.0)
+        )
+    else:
+        qval_df = compute_mixmax_spark_blocking_local(
+            dataset, score_column, desc, pi0, **kwargs
+        )
+
+    assert "q-value" in qval_df.columns
+
+    return _ConfidenceDataset(
+        qval_df,
+        pi0=pi0,
+        qvalue_column="q-value",
+        target_column=dataset.target_column,
+        spectrum_columns=dataset.spectrum_columns,
+        score_columns=dataset.score_columns,
+        peptide_column=dataset.peptide_column,
+        protein_column=dataset.protein_column,
+        protein_delim=dataset.protein_delim,
+    )
+
+
+def compute_mixmax_spark_blocking_local(
+    dataset: _PsmDataset,
+    score_column: _Union[str, _Col],
+    desc: bool,
+    pi0: float,
+    num_blocks: int = 100000,
+):
+    """
+    Run MixMax to estimate _q_-values for the provided dataset, using the given score and
+    direction.
+
+    Returns the dataset's underlying :py:class:`pyspark.sql.DataFrame` with an additional
+    column `fdr` containing the raw ("instantaneous") FDR for each row; this must be converted
+    to a _q_-value by the convex hull method; see `cortado.utils.fdr_to_qvalue`.
+    """
+
+    assert 0 <= pi0 < 1, f"pi_0 out of range: {pi0}"
+
+    pi1 = 1.0 - pi0
+
+    score_column = (
+        score_column
+        if isinstance(score_column, _Col)
+        else _fns.col(score_column)
+    )
+
+    # Get the column name this way to support users passing
+    # a pyspark.sql.Column containing the score.
+    score_column_name = dataset.data.select(score_column).columns[0]
+
+    # Step 0: Fit a quantizer to give us defined blocks
+
+    spark_blocks, data = apply_spark_blocking(
+        dataset.data, num_blocks, score_column_name, dataset.target_column
+    )
+
+    # ... and collect all the blocks locally onto the driver
+    pd_blocks = spark_blocks.toPandas()
+
+    # Sort best to worst
+    pd_blocks.sort_values("__max_score", ascending=desc, inplace=True)
+
+    @_njit
+    def calculate_mixmax_qval_blocked(score, tgts, decs):
+        # Step 1: Compute histograms over blocks
+        # assert len(score) == len(tgts) == len(decs)
+
+        n_w_lt = _np.zeros(len(decs))  # histogram for N_{w<=z}
+        n_z_lt = _np.zeros(len(decs))  # histogram for N_{z<=z}
+
+        n_w_lt[-1] = 0
+        n_z_lt[-1] = 0
+
+        for j in range(len(decs) - 2, -1, -1):
+            # We can linearly compute this because all blocks are assumed to
+            # have distinct scores; in the general impl you have to account
+            # for ties by (possibly) looking ahead.
+            n_w_lt[j] = n_w_lt[j + 1] + tgts[j + 1]
+            n_z_lt[j] = n_z_lt[j + 1] + decs[j + 1]
+
+        # Step 2: Use the histograms to compute key values underlying the calculation.
+        # We only calculate these values once per block, so we need to estimate the result of
+        # visiting multiple decoys, then multiple targets. It's critical here to pay attention
+        # to boundary conditions and off-by-one errors, as these could affect the error bounds
+        # of this rough estimate.
+
+        fdr = np.zeros(len(tgts))
+        alt_fdr = np.zeros(len(tgts))
+
+        e1_cum = 0.0
+        alt_e1_cum = 0.0
+
+        n_w_ge_w = 0
+        n_z_ge_w = 0
+        alt_n_w_ge_w = 0
+        alt_n_z_ge_w = 0
+
+        for i in range(0, len(tgts)):
+            # Counts in the ith block
+            n_w = tgts[i]
+            n_z = decs[i]
+
+            # Conservatively, assume that all the decoys in the block have the best score, and all
+            # the targets have the worst score.
+
+            # Total less than or equal to this block's decoys assuming
+            # this block's targets are less than all its decoys
+            n_w_le_z = n_w_lt[i] + n_w
+
+            # Count all this block's decoys one-by-one to get a better
+            # estimate of sigma_p_hat.
+            n_z_le_z = n_z_lt[i]
+            sigma_p_hat = 0.0
+            for _ in np.arange(0, n_z):
+                n_z_le_z += 1
+                est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
+                sigma_p_hat += min(1.0, max(0.0, est_pct_lt_z))
+
+            e1_cum += sigma_p_hat * pi1
+
+            n_z_ge_w += n_z  # assuming this block's targets are less than all its decoys
+
+            if n_w > 0:
+                # Give most conservative interpretation of this block by dividing by n_w_ge_w + 1,
+                # then accumulating the full n_w targets after this
+                fdr[i] = min(1.0, (pi0 * n_z_ge_w + e1_cum) / (n_w_ge_w + 1))
+            else:
+                fdr[i] = 1.0
+
+            n_w_ge_w += n_w  # assuming this block's targets are all equal
+
+            # Alternatively, assume that all the targets in the block have the best score, and all
+            # the decoys have the worst score.
+
+            # Total less than or equal to the previous block's decoys (which are only being accounted
+            # for with these targets, under the alternative anti-conservative assumption).
+            # (assuming each block's targets are greater than all its decoys)
+            alt_n_w_le_z = n_w_lt[i]
+
+            # Important! The number of decoys counted in this block needs to be decs[i - 1]
+            # to ensure we lag the decoys to "come after" the block where they're recorded!
+            alt_n_z = decs[i - 1] if i > 0 else 0
+
+            alt_n_z_le_z = n_z_lt[i - 1]
+            alt_sigma_p_hat = 0.0
+            for _ in np.arange(0, alt_n_z):
+                alt_n_z_le_z += 1
+                alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
+                    pi1 * alt_n_z_le_z
+                )
+                alt_sigma_p_hat += min(1.0, max(0.0, alt_est_pct_lt_z))
+
+            alt_e1_cum += alt_sigma_p_hat * pi1
+
+            alt_n_w_ge_w += n_w
+
+            # lagging cumulative sum
+            alt_n_z_ge_w += alt_n_z
+
+            if alt_n_w_ge_w > 0:
+                alt_fdr[i] = min(
+                    1.0, (pi0 * alt_n_z_ge_w + alt_e1_cum) / alt_n_w_ge_w
+                )
+            else:
+                alt_fdr[i] = 1.0
+
+        # This method requires worst-to-best sorting
+        qval = _fdr2qvalue(score[::-1], fdr[::-1])[::-1]
+        qval_lwr = _fdr2qvalue(score[::-1], alt_fdr[::-1])[::-1]
+
+        return (
+            [
+                "q-value",
+                "q-value_lwr",
+            ],
+            (
+                qval,
+                qval_lwr,
+            ),
+        )
+
+    cols, arrs = calculate_mixmax_qval_blocked(
+        *[
+            pd_blocks[c].to_numpy()
+            for c in ["__max_score", "__num_targets", "__num_decoys"]
+        ]
+    )
+
+    pd_blocks = pd_blocks.assign(**dict(zip(cols, arrs)))
+
+    block_fdr_data = dataset.data.sparkSession.createDataFrame(
+        pd_blocks[
+            [
+                "__block",
+                "q-value",
+                "q-value_lwr",
+            ]
+        ],
+        verifySchema=False,
+    )
+
+    # Step 4: Join block-level FDR estimates back into the full dataset.
+    # Don't bother to re-estimate FDR more granularly as that can be
+    # very slow.
+    join_data = data.join(
+        # Key optimization: broadcast the block-level data
+        _fns.broadcast(block_fdr_data),
+        on="__block",
+        how="left",
+    ).drop("__block")
+
+    return join_data
+
+
+def apply_spark_blocking(
+    df, num_blocks, score_column_name, target_column_name
+):
+    """
+    Down-sample the given :py:class:`pyspark.sql.DataFrame` to "blocks" with
+    a range of scores and counts of targets/decoys. This is suitable for more
+    efficient computation of cumulative sums.
+
+    Parameters
+    ----------
+    df
+        The :py:class:`pyspark.sql.DataFrame` which will be reduced
+    num_blocks
+        The (approximate) number of blocks that will be created
+    score_column_name
+        The column with score values
+    target_column_name
+        The column with the boolean target/decoy flag (True == target)
+
+    Returns
+    -------
+    blocks
+        The down-sampled dataframe with one row per block
+    data
+        The original input data, with an added column indicating the block each row belongs to
+    """
+    assert num_blocks and num_blocks > 1, f"Invalid {num_blocks=}"
+
+    disc = _QuantileDiscretizer(
+        numBuckets=num_blocks,
+        inputCol=score_column_name,
+        outputCol=f"__block",
+    ).fit(df)
+
+    # this should be efficiently parallelized
+    data = disc.transform(df)
+
+    # ...and compute block-level stats within each partition. This will reduce the dataset
+    # size for the next operation (grouping), provided that there are more rows per partition
+    # than blocks.
+
+    def _reduce_part(
+        iter: _Iterable[_pd.DataFrame],
+    ) -> _Iterable[_pd.DataFrame]:
+        for d in iter:
+            yield d.groupby("__block").agg(
+                **{
+                    "__min_score": (score_column_name, _np.min),
+                    "__max_score": (score_column_name, _np.max),
+                    "__num_targets": (
+                        target_column_name,
+                        lambda t: t.astype(int).sum(),
+                    ),
+                    "__num_decoys": (
+                        target_column_name,
+                        lambda t: (~t).astype(int).sum(),
+                    ),
+                }
+            ).reset_index(drop=False)
+
+    block_schema = "__block int, __min_score float, __max_score float, __num_targets int, __num_decoys int"
+
+    downsampled = data.mapInPandas(_reduce_part, block_schema)
+
+    assert "__block" in downsampled.columns, str(downsampled.columns)
+
+    def _reduce_blocks(key, grp):
+        return _pd.DataFrame(
+            [
+                {
+                    "__block": key[0],
+                    "__min_score": grp["__min_score"].min(),
+                    "__max_score": grp["__max_score"].max(),
+                    "__num_targets": grp["__num_targets"].sum(),
+                    "__num_decoys": grp["__num_decoys"].sum(),
+                }
+            ]
+        )
+
+    blocks = downsampled.groupby("__block").applyInPandas(
+        _reduce_blocks, schema=block_schema
+    )
+
+    assert "__block" in blocks.columns, str(blocks.columns)
+
+    return blocks, data

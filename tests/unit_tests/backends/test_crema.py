@@ -2,11 +2,114 @@
 test_crema: specific tests for crema backend
 """
 
+import numpy as np
 import pytest
 
+from cortado.backends.crema import run_crema
+from crema.qvalues import _fdr2qvalue
 from wheely.mammoth import PsmDataset
 
-from cortado.backends.crema import run_crema
+
+def test_crema_mixmax_reference(dataset_info):
+    """
+    Test that `crema` can serve reliably as a "reference" implementation.
+
+    This test primarily consists of a hand-written, vectorized (but inefficient)
+    Pandas implementation of MixMax which is compared with crema. The implementation
+    is loosely related to reference pseudocode in the paper, but draws from crema's
+    approach and the pure-spark implementation, with the goal of being simple to
+    verify and understand. NOTE: this uses the Spark implementation's approach of
+    sorting best-to-worst, rather than the pseudocode/crema convention (worst-to-best).
+    """
+    dataset, dataset_kws = dataset_info
+
+    score_col = dataset_kws["score_column"]
+    desc = dataset_kws["desc"]
+
+    target_column = dataset.target_column
+
+    exp = run_crema(dataset, method="mixmax", **dataset_kws)
+    pi0 = exp.pi0
+    print(f"crema gave {pi0=}")
+
+    assert 0 < pi0 < 1, f"Invalid pi0 from crema: {pi0}"
+
+    # Sort best-to-worst, decoys first. Ensuring decoys are visited first is
+    # important to correctly handle tied scores!
+    data_df = dataset.data.toPandas().sort_values(
+        [score_col, target_column], ascending=[desc, True]
+    )
+
+    score_vec = -data_df[score_col] if desc else data_df[score_col]
+
+    data_df = data_df.assign(
+        **{
+            "n_w_ge": score_vec.apply(
+                lambda s: ((score_vec >= s) & data_df[target_column]).sum()
+            ),
+            "n_z_ge": score_vec.apply(
+                lambda s: ((score_vec >= s) & ~data_df[target_column]).sum()
+            ),
+            "n_w_le": score_vec.apply(
+                lambda s: ((score_vec <= s) & data_df[target_column]).sum()
+            ),
+            "n_z_le": score_vec.apply(
+                lambda s: ((score_vec <= s) & ~data_df[target_column]).sum()
+            ),
+        }
+    )
+    data_df = data_df.assign(
+        **{
+            "p_hat": (~data_df[target_column])
+            * np.maximum(
+                0.0,
+                np.minimum(
+                    1.0,
+                    (data_df["n_w_le"] - pi0 * data_df["n_z_le"])
+                    / ((1 - pi0) * data_df["n_z_le"]),
+                ),
+            ),
+        }
+    )
+    data_df = data_df.assign(
+        **{
+            "e1_cum": (data_df["p_hat"] * (1 - pi0)).cumsum(),
+        }
+    )
+    data_df = data_df.assign(
+        **{
+            "fdr": np.maximum(
+                0.0,
+                np.minimum(
+                    1.0,
+                    (pi0 * data_df["n_z_ge"] + data_df["e1_cum"])
+                    / data_df["n_w_ge"],
+                ),
+            ),
+        }
+    )
+
+    print("\nReference results:")
+    print(data_df)
+
+    exp_df = exp.data.toPandas().assign(
+        **{
+            "expected q-value": _fdr2qvalue(
+                *[
+                    data_df.loc[data_df[target_column], c].to_numpy()[::-1]
+                    for c in [score_col, "fdr"]
+                ]
+            )[::-1]
+        }
+    )
+    print("\nCrema results:")
+    print(exp_df)
+
+    np.testing.assert_allclose(
+        exp_df["q-value"],
+        exp_df["expected q-value"],
+        atol=0.0001,
+    )
 
 
 @pytest.mark.parametrize(

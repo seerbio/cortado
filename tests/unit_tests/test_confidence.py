@@ -64,20 +64,6 @@ def backend(request):
     return request.param
 
 
-@pytest.fixture(
-    params=[
-        ("simple_psms", dict(desc=False)),
-        ("multifile_psms", dict(desc=False)),
-        ("real_psms", dict(desc=False)),
-        ("multifile_real_psms", dict(desc=False)),
-        ("asc_psms", dict(desc=False)),
-        ("desc_psms", dict(desc=True)),
-    ]
-)
-def dataset_info(request):
-    return request.getfixturevalue(request.param[0]), request.param[1]
-
-
 @pytest.fixture(params=["psm-only", "peptide-only"])
 def pep_fdr_type(request):
     return request.param
@@ -86,10 +72,6 @@ def pep_fdr_type(request):
 def test_confidence(backend, dataset_info, pep_fdr_type):
     """Test that we can compute confidence at the PSM level"""
     dataset, dataset_kws = dataset_info
-
-    if "score_column" not in dataset_kws:
-        dataset_kws = dataset_kws.copy()
-        dataset_kws["score_column"] = dataset.score_columns[0]
 
     conf = assign_confidence(
         dataset,
@@ -104,7 +86,8 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     pi0 = conf.pi0
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
 
-    qvals = conf.data.toPandas()[conf.qvalue_column].values
+    data = conf.data.toPandas()
+    qvals = data[conf.qvalue_column].values
 
     assert pi0 >= 0 and pi0 <= 1
     assert all(q >= 0 and q <= 1 for q in qvals), qvals
@@ -114,5 +97,28 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     assert pi0 != 1 or all(
         q == 1 for q in qvals
     )  # if pi0 is 1, all q-values should be 1
+
+    if pep_fdr_type == "peptide-only":
+        # Assert we only get one q-value per peptide
+        with pd.option_context(
+            "display.max_columns", None, "display.max_colwidth", None
+        ):
+            print(
+                data[
+                    data.duplicated(
+                        subset=[dataset.peptide_column], keep=False
+                    )
+                ]
+            )
+        assert data[dataset.peptide_column].nunique() == len(data)
+    elif pep_fdr_type == "psm-only":
+        df = dataset.data.toPandas()
+        if df[dataset.peptide_column].nunique() == len(df):
+            # No duplicate peptides in input
+            assert data[dataset.peptide_column].nunique() == len(data)
+        else:
+            # Some peptides were duplicated in input
+            # Assert we get multiple q-values for at least some peptides
+            assert data[dataset.peptide_column].nunique() < len(data)
 
     # TODO: other assertions

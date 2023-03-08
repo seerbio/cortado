@@ -33,6 +33,31 @@ def spark_session(request):
     return spark
 
 
+@pytest.fixture(
+    params=[
+        ("simple_psms", dict(score_column="x", desc=False)),
+        ("multifile_psms", dict(score_column="x", desc=False)),
+        ("real_psms", dict(score_column="xCorrModel", desc=False)),
+        ("multifile_real_psms", dict(score_column="xCorrModel", desc=False)),
+        ("asc_psms", dict(desc=False)),
+        ("desc_psms", dict(desc=True)),
+    ]
+)
+def dataset_info(request):
+    fixture, kwargs = request.param
+    dataset = request.getfixturevalue(fixture)
+
+    if "score_column" not in kwargs:
+        kwargs["score_column"] = dataset.score_columns[0]
+    else:
+        score_column = kwargs["score_column"]
+        assert (
+            score_column in dataset.score_columns
+        ), f"No {score_column=} in {dataset.score_columns}"
+
+    return dataset, kwargs
+
+
 @pytest.fixture
 def basic_crux_df():
     """A simple crux-like dataframe"""
@@ -74,6 +99,14 @@ def multifile_crux_df(basic_crux_df):
     # Shuffle the scores for the second file
     rand = np.random.RandomState(0)  # use deterministic seed
     file2_df["x"] = rand.permutation(basic_crux_df["x"].values)
+
+    # This shuffle really messes up the target-decoy stats, so
+    # to restore the balance we just slightly penalize the decoys.
+    # This totally messes up the distributions between the files
+    # but that's not critical for testing.
+    file2_df["x"] = file2_df["x"] - (0.25 + rand.randn(len(file2_df))) * (
+        file2_df["target/decoy"] == "decoy"
+    )
 
     return pd.concat(
         [basic_crux_df, file2_df],
@@ -147,7 +180,11 @@ def real_psms(real_spark_df):
         real_spark_df,
         target_column="target",
         spectrum_columns=["id"],
-        score_columns=["primary"],
+        score_columns=(
+            "primary	xCorrLib	xCorrModel	LogDotProduct	logWeightedDotProduct	sumOfSquaredErrors	weightedSumOfSquaredErrors	numberOfMatchingPeaks	numberOfMatchingPeaksAboveThreshold	averageAbsFragmentDeltaMass	averageFragmentDeltaMasses	isotopeDotProduct	averageAbsParentDeltaMass	averageParentDeltaMass	eValue	deltaRT	numMissedCleavage".split(
+                "\t"
+            )
+        ),
         peptide_column="sequence",
         protein_column="protein",
         protein_delim=";",
@@ -161,7 +198,10 @@ def multifile_real_df(spark_session, real_spark_df):
     file2_df = file1_df.copy()
     file2_df["id"] = "DUPE_" + file1_df["id"]
 
-    # Shuffle the scores for the second file
+    # Shuffle the scores for the second file.
+    # This probably nukes all target-decoy separation but that's OK
+    # for testing so long as there's enough separation in the other
+    # file's data to avoid the singular (pi0=1.0) case.
     rand = np.random.RandomState(0)  # use deterministic seed
     file2_df["primary"] = rand.permutation(file1_df["primary"].values)
 
@@ -179,7 +219,11 @@ def multifile_real_psms(multifile_real_df):
         multifile_real_df,
         target_column="target",
         spectrum_columns=["id"],
-        score_columns=["primary"],
+        score_columns=(
+            "primary	xCorrLib	xCorrModel	LogDotProduct	logWeightedDotProduct	sumOfSquaredErrors	weightedSumOfSquaredErrors	numberOfMatchingPeaks	numberOfMatchingPeaksAboveThreshold	averageAbsFragmentDeltaMass	averageFragmentDeltaMasses	isotopeDotProduct	averageAbsParentDeltaMass	averageParentDeltaMass	eValue	deltaRT	numMissedCleavage".split(
+                "\t"
+            )
+        ),
         peptide_column="sequence",
         protein_column="protein",
         protein_delim=";",
@@ -207,7 +251,7 @@ def asc_psms(asc_scores, spark_session) -> PsmDataset:
     )
 
     assert (
-        df[df["tgt"]].mean()["score"] > df[~df["tgt"]].mean()["score"]
+        df[df["tgt"]]["score"].mean() > df[~df["tgt"]]["score"].mean()
     ), "Scores are not ascending!!"
 
     return PsmDataset(
@@ -232,8 +276,47 @@ def desc_psms(asc_scores, spark_session) -> PsmDataset:
     )
 
     assert (
-        df[df["tgt"]].mean()["score"] < df[~df["tgt"]].mean()["score"]
+        df[df["tgt"]]["score"].mean() < df[~df["tgt"]]["score"].mean()
     ), "Scores are not descending!!"
+
+    return PsmDataset(
+        spark_session.createDataFrame(df),
+        target_column="tgt",
+        spectrum_columns="spec",
+        score_columns="score",
+        peptide_column="pep",
+        protein_column="prot",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
+def bad_tgts(spark_session) -> PsmDataset:
+    """
+    PsmDataset (ascending score) with some very bad targets.
+
+    This can trigger some corner cases but violates assumptions
+    of some FDR methods, as it's assumed that incorrect targets
+    should have the same distribution of scores as decoys.
+    """
+    rand = np.random.RandomState(0)
+
+    scores = (
+        [(s, True) for s in rand.randn(16)]
+        + [(s, False) for s in (rand.randn(32) - 2)]
+        + [(s, True) for s in (rand.randn(16) - 4)]
+    )
+
+    df = pd.DataFrame(
+        [
+            {"score": s, "tgt": t, "spec": i, "pep": i, "prot": ""}
+            for (i, (s, t)) in enumerate(scores)
+        ]
+    )
+
+    assert (
+        df[df["tgt"]]["score"].mean() > df[~df["tgt"]]["score"].mean()
+    ), "Scores are not ascending!!"
 
     return PsmDataset(
         spark_session.createDataFrame(df),
