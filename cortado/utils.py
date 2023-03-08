@@ -82,31 +82,22 @@ def estimate_pi0(
 
     subset = sample(dataset, subset_size, seed=seed)
 
-    n_decoys = subset.data.filter(~subset.targets).count()
-
     data = subset.data.select(score_column, subset.targets).toPandas()
 
-    # Sort best to worst
-    data.sort_values(score_column, ascending=desc)
+    # We must sort best-to-worst, but we actually need it to always be an *ascending*
+    # sort due to the specific implementation in the _estimate_pi0 function.
+    if ~desc:
+        data[score_column] = -1 * data[score_column]
+    data.sort_values(score_column, ascending=True, ignore_index=True)
 
-    score, target = data[[score_column, subset.target_column]]
+    score = data[score_column]
+    target = data[dataset.target_column]
 
-    return _estimate_pi0(n_decoys, score, target)
-
-
-@_njit
-def _estimate_pi0(
-    n_decoys,
-    score,
-    target,
-):
-    """
-    Code adapted from `crema.qvalues` used under Apache 2 license:
-    https://github.com/Noble-Lab/crema/blob/811b26f2cb0ebb5a8f4228a1022046fd1ca94b42/LICENSE
-
-    Requires scores to be sorted from best to worst.
-    """
+    n_decoys = 1
+    pos_same = 0
+    neg_same = 0
     pval_list = []
+    cur_score = None
     for score, target in zip(score, target):
         if target:
             pos_same += 1
@@ -124,11 +115,22 @@ def _estimate_pi0(
         pos_same = 0
         cur_score = score
     pval_list = _np.array(pval_list) / n_decoys
+
+    _logger.info("pval_list=%s", pval_list)  # TODO
+    # _logger.debug("pval_list=%s", pval_list)
+
+    return _estimate_pi0(pval_list)
+
+
+@_njit
+def _estimate_pi0(pval_list):
+    """
+    Code adapted from `crema.qvalues` used under Apache 2 license:
+    https://github.com/Noble-Lab/crema/blob/811b26f2cb0ebb5a8f4228a1022046fd1ca94b42/LICENSE
+    """
     num_lambda = 100
     max_lambda = 0.5
     num_boot = 100
-
-    # LOGGER.debug("pval_list=%s", pval_list)
 
     n_pval = pval_list.size
     lambda_list = []
