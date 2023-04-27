@@ -15,10 +15,13 @@ _backends = {
 }
 
 
-def register_backend(name, backend):
+def register_backend(name, backend, clobber=False):
     assert hasattr(backend, "__call__")
 
     if name in _backends:
+        if not clobber:
+            raise RuntimeError(f"Backend {name} is already registered and `clobber` is False")
+
         _logger.warning(
             f"Replacing already-registered backend {name} with {backend}"
         )
