@@ -60,7 +60,12 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
         tgt_column,
         dataset.peptide_column,
         *dataset.spectrum_columns,
-        dataset.protein_column,  # suboptimal to collect this with everything else!
+        *(
+            # suboptimal to collect this with everything else!
+            [dataset.protein_column]
+            if dataset.protein_column is not None
+            else []
+        ),
         *dataset.score_columns,  # suboptimal to collect this with everything else!
         score_column,
     }

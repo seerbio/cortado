@@ -39,6 +39,7 @@ def spark_session(request):
         ("multifile_psms", dict(score_column="x", desc=False)),
         ("real_psms", dict(score_column="xCorrModel", desc=False)),
         ("multifile_real_psms", dict(score_column="xCorrModel", desc=False)),
+        ("noprotein_real_psms", dict(score_column="xCorrModel", desc=False)),
         ("asc_psms", dict(desc=False)),
         ("desc_psms", dict(desc=True)),
     ]
@@ -227,6 +228,16 @@ def multifile_real_psms(multifile_real_df):
         peptide_column="sequence",
         protein_column="protein",
         protein_delim=";",
+    )
+
+
+@pytest.fixture
+def noprotein_real_psms(real_psms):
+    """PsmDataset containing real data but no protein info"""
+    return real_psms.with_data(
+        real_psms.data.drop(real_psms.protein_column),
+        protein_column=None,
+        protein_delim=None,
     )
 
 
