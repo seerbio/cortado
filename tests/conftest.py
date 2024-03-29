@@ -1,13 +1,15 @@
 """Fixtures that are used in multiple tests"""
+
 import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
-from pyspark.sql import SparkSession
+from pyspark.sql import SparkSession, functions as fns
 
 from wheely.mammoth import PsmDataset
+from wheely.mammoth.spectra import PrecursorDatasetBase
 
 
 def quiet_py4j():
@@ -39,6 +41,10 @@ def spark_session(request):
         ("multifile_psms", dict(score_column="x", desc=False)),
         ("real_psms", dict(score_column="xCorrModel", desc=False)),
         ("multifile_real_psms", dict(score_column="xCorrModel", desc=False)),
+        (
+            "multifile_real_psms_precursors",
+            dict(score_column="xCorrModel", desc=False),
+        ),
         ("noprotein_real_psms", dict(score_column="xCorrModel", desc=False)),
         ("asc_psms", dict(desc=False)),
         ("desc_psms", dict(desc=True)),
@@ -218,6 +224,82 @@ def multifile_real_psms(multifile_real_df):
     """PsmDataset containing "real" data from multiple files"""
     return PsmDataset(
         multifile_real_df,
+        target_column="target",
+        spectrum_columns=["id"],
+        score_columns=(
+            "primary	xCorrLib	xCorrModel	LogDotProduct	logWeightedDotProduct	sumOfSquaredErrors	weightedSumOfSquaredErrors	numberOfMatchingPeaks	numberOfMatchingPeaksAboveThreshold	averageAbsFragmentDeltaMass	averageFragmentDeltaMasses	isotopeDotProduct	averageAbsParentDeltaMass	averageParentDeltaMass	eValue	deltaRT	numMissedCleavage".split(
+                "\t"
+            )
+        ),
+        peptide_column="sequence",
+        protein_column="protein",
+        protein_delim=";",
+    )
+
+
+@pytest.fixture
+def multifile_real_psms_precursors(multifile_real_df):
+    """PrecursorDataset containing "real" data from multiple files"""
+
+    class PrecursorDataset(PrecursorDatasetBase, PsmDataset):
+        def __init__(
+            self,
+            psms,
+            mz_column,
+            rt_column,
+            charge_column,
+            target_column,
+            spectrum_columns,
+            score_columns,
+            peptide_column,
+            **kwargs,
+        ):
+            PrecursorDatasetBase.__init__(
+                self,
+                psms,
+                spectrum_columns=spectrum_columns,
+                mz_column=mz_column,
+                rt_column=rt_column,
+                charge_column=charge_column,
+            )
+            PsmDataset.__init__(
+                self,
+                psms,
+                target_column=target_column,
+                spectrum_columns=spectrum_columns,
+                score_columns=score_columns,
+                peptide_column=peptide_column,
+                **kwargs,
+            )
+
+        def with_data(self, psms, **kwargs):
+            return PrecursorDataset(
+                psms,
+                **dict(
+                    dict(
+                        mz_column=self.mz_column,
+                        rt_column=self.rt_column,
+                        charge_column=self.charge_column,
+                        target_column=self.target_column,
+                        spectrum_columns=self.spectrum_columns,
+                        score_columns=self.score_columns,
+                        peptide_column=self.peptide_column,
+                    ),
+                    **kwargs,
+                ),
+            )
+
+    return PrecursorDataset(
+        multifile_real_df.withColumns(
+            {
+                "charge": fns.regexp_extract("id", r"\+(\d+)$", 1).astype(
+                    "int"
+                ),
+            }
+        ),
+        mz_column="precursorMz",
+        rt_column="RTinMin",
+        charge_column="charge",
         target_column="target",
         spectrum_columns=["id"],
         score_columns=(
