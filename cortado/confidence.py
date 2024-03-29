@@ -58,7 +58,7 @@ def assign_confidence(
         The score by which to rank the PSMs for confidence estimation.
     desc: bool
         False if higher scores are better, True if lower scores are better.
-    pep_fdr_type : {"psm-only", "peptide-only"}, optional
+    pep_fdr_type : {"psm-only", "precursor-only", "peptide-only"}, optional
         The method to use when calculating peptide level confidence estimates.
     backend : {"crema"}, optional
         The underlying implementation, either a function taking `(psm_dataset, score_column, desc)`
@@ -109,13 +109,30 @@ def _assign_confidence(
     if pep_fdr_type == "psm-only":
         # No filtering performed; this will only work for small datasets (for some backends)!
         data = dset
-    elif pep_fdr_type == "peptide-only":
+    else:
         # Compute best scoring PSM for each peptide
 
-        scores = getattr(dset.data, score_column)
+        if pep_fdr_type == "peptide-only":
+            group_by = [dset.peptides]
+        elif pep_fdr_type == "precursor-only":
+            if hasattr(dset, "charges"):
+                charges = dset.charges
+            elif hasattr(dset, "charge_column"):
+                charges = pyspark.sql.functions.col(dset.charge_column)
+            else:
+                raise ValueError(
+                    f"Can't apply precursor-only FDR! Dataset does not have a charge_column!"
+                )
 
+            group_by = [dset.peptides, charges]
+        else:
+            raise NotImplementedError(
+                f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only", "precursor-only" and "psm-only" are supported!'
+            )
+
+        scores = getattr(dset.data, score_column)
         window = (
-            pyspark.sql.Window.partitionBy(dset.peptides)
+            pyspark.sql.Window.partitionBy(*group_by)
             # best first; we will take rank 1
             .orderBy(scores if desc else scores.desc())
         )
@@ -128,10 +145,6 @@ def _assign_confidence(
             )
             .filter(pyspark.sql.functions.col("rank") == 1)
             .drop("rank")
-        )
-    else:
-        raise NotImplementedError(
-            f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only" and "psm-only" are supported!'
         )
 
     assert data is not None
