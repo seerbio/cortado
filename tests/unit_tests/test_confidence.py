@@ -1,6 +1,7 @@
 """
 These tests verify the confidence implementations function as expected
 """
+
 import logging
 
 import pytest
@@ -64,7 +65,7 @@ def backend(request):
     return request.param
 
 
-@pytest.fixture(params=["psm-only", "peptide-only"])
+@pytest.fixture(params=["psm-only", "precursor-only", "peptide-only"])
 def pep_fdr_type(request):
     return request.param
 
@@ -72,6 +73,9 @@ def pep_fdr_type(request):
 def test_confidence(backend, dataset_info, pep_fdr_type):
     """Test that we can compute confidence at the PSM level"""
     dataset, dataset_kws = dataset_info
+
+    if pep_fdr_type in {"precursor-only"} and not hasattr(dataset, "charges"):
+        pytest.skip("Unable to test precursor FDR without charge column!")
 
     conf = assign_confidence(
         dataset,
@@ -99,6 +103,19 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     )  # if pi0 is 1, all q-values should be 1
 
     if pep_fdr_type == "peptide-only":
+        # Assert we only get one q-value per peptide
+        with pd.option_context(
+            "display.max_columns", None, "display.max_colwidth", None
+        ):
+            print(
+                data[
+                    data.duplicated(
+                        subset=[dataset.peptide_column], keep=False
+                    )
+                ]
+            )
+        assert data[dataset.peptide_column].nunique() == len(data)
+    elif pep_fdr_type == "precursor-only":
         # Assert we only get one q-value per peptide
         with pd.option_context(
             "display.max_columns", None, "display.max_colwidth", None
