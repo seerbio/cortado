@@ -32,6 +32,7 @@ def test_custom_backend(simple_psms: PsmDataset):
             spectrum_columns=dataset.spectrum_columns,
             score_columns=dataset.score_columns,
             peptide_column=dataset.peptide_column,
+            charge_column=dataset.charge_column,
             protein_column=dataset.protein_column,
             protein_delim=dataset.protein_delim,
             qvalue_column="q-value",
@@ -82,10 +83,14 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     """Test that we can compute confidence at the PSM level"""
     dataset, dataset_kws = dataset_info
 
-    if "precursor" in pep_fdr_type and (
-        not hasattr(dataset, "charge_column") or dataset.charge_column is None
-    ):
-        pytest.skip("Unable to test precursor FDR without charge column!")
+    if "precursor" in pep_fdr_type:
+        if (
+            not hasattr(dataset, "charge_column")
+            or dataset.charge_column is None
+        ):
+            pytest.skip("Unable to test precursor FDR without charge column!")
+        else:
+            assert dataset.charge_column in dataset.data.columns
 
     conf = assign_confidence(
         dataset,

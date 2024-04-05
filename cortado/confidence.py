@@ -141,6 +141,11 @@ def _assign_confidence(
                 f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only", "precursor-only" and "psm-only" are supported!'
             )
 
+        if hasattr(data, "charge_column") and data.charge_column:
+            assert (
+                data.charge_column in data.data.columns
+            ), "Got a charge_column but it wasn't in the DataFrame!"
+
         scores = getattr(dset.data, score_column)
         window = (
             pyspark.sql.Window.partitionBy(*group_by)
@@ -239,11 +244,29 @@ def join_confidence_levels(
         raise ValueError('Lowest level must be "psm"!')
 
     if levels[1] == "precursor":
+        assert (
+            psm_conf.peptide_column in psm_conf.data.columns
+        ), "Peptide column missing from PSM results!"
+        assert (
+            pep_conf.peptide_column in pep_conf.data.columns
+        ), "Peptide column missing from prec/pep results!"
+        assert (
+            psm_conf.charge_column in psm_conf.data.columns
+        ), "Charge column missing from PSM results!"
+        assert (
+            pep_conf.charge_column in pep_conf.data.columns
+        ), "Charge column missing from prec/pep results!"
         join_keys = {
             "left": [psm_conf.peptide_column, psm_conf.charge_column],
             "right": [pep_conf.peptide_column, pep_conf.charge_column],
         }
     elif levels[1] == "peptide":
+        assert (
+            psm_conf.peptide_column in psm_conf.data.columns
+        ), "Peptide column missing from PSM results!"
+        assert (
+            pep_conf.peptide_column in pep_conf.data.columns
+        ), "Peptide column missing from prec/pep results!"
         join_keys = {
             "left": [psm_conf.peptide_column],
             "right": [pep_conf.peptide_column],
