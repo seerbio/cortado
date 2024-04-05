@@ -74,7 +74,9 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     """Test that we can compute confidence at the PSM level"""
     dataset, dataset_kws = dataset_info
 
-    if pep_fdr_type in {"precursor-only"} and not hasattr(dataset, "charges"):
+    if pep_fdr_type in {"precursor-only"} and (
+        not hasattr(dataset, "charge_column") or dataset.charge_column is None
+    ):
         pytest.skip("Unable to test precursor FDR without charge column!")
 
     conf = assign_confidence(
