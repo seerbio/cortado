@@ -115,9 +115,9 @@ def _assign_confidence(
         if pep_fdr_type == "peptide-only":
             group_by = [dset.peptides]
         elif pep_fdr_type == "precursor-only":
-            if hasattr(dset, "charges"):
+            if hasattr(dset, "charges") and dset.charges:
                 charges = dset.charges
-            elif hasattr(dset, "charge_column"):
+            elif hasattr(dset, "charge_column") and dset.charge_column:
                 charges = pyspark.sql.functions.col(dset.charge_column)
             else:
                 raise ValueError(
