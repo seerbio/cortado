@@ -91,6 +91,7 @@ def run_blocking_mixmax(
         spectrum_columns=dataset.spectrum_columns,
         score_columns=dataset.score_columns,
         peptide_column=dataset.peptide_column,
+        charge_column=dataset.charge_column,
         protein_column=dataset.protein_column,
         protein_delim=dataset.protein_delim,
     )

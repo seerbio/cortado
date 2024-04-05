@@ -130,6 +130,7 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
         score_columns=list({*dataset.score_columns, score_column}),
         spectrum_columns=dataset.spectrum_columns,
         peptide_column=dataset.peptide_column,
+        charge_column=dataset.charge_column,
         protein_column=dataset.protein_column,
         protein_delim=dataset.protein_delim,
         qvalue_column="q-value",

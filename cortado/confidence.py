@@ -185,7 +185,7 @@ def _assign_confidence_mult_lvl(
 
     levels = pep_fdr_type.split("-", 1)
 
-    assert levels[0] != "psm"
+    assert levels[0] == "psm"
     assert levels[1] in {"precursor", "peptide"}
 
     psm_conf = _assign_confidence(
@@ -240,25 +240,44 @@ def join_confidence_levels(
 
     if levels[1] == "precursor":
         join_keys = {
-            "left": [psm_conf.peptides, psm_conf.charges],
-            "right": [pep_conf.peptides, pep_conf.charges],
+            "left": [psm_conf.peptide_column, psm_conf.charge_column],
+            "right": [pep_conf.peptide_column, pep_conf.charge_column],
         }
     elif levels[1] == "peptide":
         join_keys = {
-            "left": [psm_conf.peptides],
-            "right": [pep_conf.peptides],
+            "left": [psm_conf.peptide_column],
+            "right": [pep_conf.peptide_column],
         }
     else:
         raise ValueError(f"Invalid level: {levels[1]}")
 
+    for col in join_keys["left"]:
+        assert (
+            col in psm_conf.data.columns
+        ), f"Did not find {col} in {psm_conf.data.columns}"
+
+    for col in join_keys["right"]:
+        assert (
+            col in pep_conf.data.columns
+        ), f"Did not find {col} in {pep_conf.data.columns}"
+
+    cond: pyspark.sql.Column = pyspark.sql.functions.lit(True)
+    for l, r in zip(join_keys["left"], join_keys["right"]):
+        cond = cond | (
+            pyspark.sql.functions.col(l) == pyspark.sql.functions.col(f"__{r}")
+        )
+
     result = psm_conf.with_data(
         psm_conf.data.withColumnRenamed(psm_conf.qvalue_column, "psm-qvalue")
         .join(
-            pep_conf.data.withColumnRenamed(
-                pep_conf.qvalue_column, f"{levels[1]}-qvalue"
+            pep_conf.data.select(
+                *[
+                    pyspark.sql.functions.col(c).alias(f"__{c}")
+                    for c in join_keys["right"]
+                ],
+                pep_conf.qvalues.alias(f"{levels[1]}-qvalue"),
             ),
-            left_on=join_keys["left"],
-            right_on=join_keys["right"],
+            on=cond,
             how="leftouter",
         )
         .withColumn(
