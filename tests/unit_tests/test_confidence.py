@@ -65,7 +65,15 @@ def backend(request):
     return request.param
 
 
-@pytest.fixture(params=["psm-only", "precursor-only", "peptide-only"])
+@pytest.fixture(
+    params=[
+        "psm-only",
+        "precursor-only",
+        "peptide-only",
+        "psm-precursor",
+        "psm-peptide",
+    ]
+)
 def pep_fdr_type(request):
     return request.param
 
