@@ -269,6 +269,7 @@ def multifile_real_psms_precursors(multifile_real_df):
                 spectrum_columns=spectrum_columns,
                 score_columns=score_columns,
                 peptide_column=peptide_column,
+                charge_column=charge_column,
                 **kwargs,
             )
 

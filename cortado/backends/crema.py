@@ -63,9 +63,9 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
         *dataset.spectrum_columns,
         *(
             # suboptimal to collect this with everything else!
-            [dataset.protein_column]
-            if dataset.protein_column is not None
-            else []
+            c
+            for c in [dataset.charge_column, dataset.protein_column]
+            if c is not None
         ),
         *dataset.score_columns,  # suboptimal to collect this with everything else!
         score_column,
@@ -124,14 +124,22 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
         result_df, verifySchema=False
     )
 
-    return _ConfidenceDataset(
+    result = _ConfidenceDataset(
         result_spark_df,
         target_column=dataset.target_column,
         score_columns=list({*dataset.score_columns, score_column}),
         spectrum_columns=dataset.spectrum_columns,
         peptide_column=dataset.peptide_column,
+        charge_column=dataset.charge_column,
         protein_column=dataset.protein_column,
         protein_delim=dataset.protein_delim,
         qvalue_column="q-value",
         pi0=pi0,
     )
+
+    for c in result.columns:
+        assert (
+            c in result.data.columns
+        ), f"Missing column after q-value estimation! {c} not found in {result.data.columns}"
+
+    return result

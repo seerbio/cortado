@@ -58,12 +58,14 @@ def assign_confidence(
         The score by which to rank the PSMs for confidence estimation.
     desc: bool
         False if higher scores are better, True if lower scores are better.
-    pep_fdr_type : {"psm-only", "precursor-only", "peptide-only"}, optional
-        The method to use when calculating peptide level confidence estimates.
-    backend : {"crema"}, optional
+    pep_fdr_type : str, optional
+        The method to use when calculating peptide level confidence estimates. One of:
+        {"psm-only", "precursor-only", "peptide-only", "psm-and-peptide", "psm-and-precursor"}
+    backend : str, optional
         The underlying implementation, either a function taking `(psm_dataset, score_column, desc)`
         parameters, or a named implementation (see `cortado.backends.registry`). All extra keyword
-        arguments to this method will be passed to the backend function.
+        arguments to this method will be passed to the backend function. A list of built-in backends
+        can be found in :py:class:`cortado.backends.registry`.
 
     Returns
     -------
@@ -106,7 +108,16 @@ def _assign_confidence(
 
     data = None
 
-    if pep_fdr_type == "psm-only":
+    if pep_fdr_type in {"psm-precursor", "psm-peptide"}:
+        return _assign_confidence_mult_lvl(
+            dset,
+            score_column,
+            desc,
+            pep_fdr_type,
+            backend,
+            **backend_kwargs,
+        )
+    elif pep_fdr_type == "psm-only":
         # No filtering performed; this will only work for small datasets (for some backends)!
         data = dset
     else:
@@ -129,6 +140,11 @@ def _assign_confidence(
             raise NotImplementedError(
                 f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only", "precursor-only" and "psm-only" are supported!'
             )
+
+        if hasattr(data, "charge_column") and data.charge_column:
+            assert (
+                data.charge_column in data.data.columns
+            ), "Got a charge_column but it wasn't in the DataFrame!"
 
         scores = getattr(dset.data, score_column)
         window = (
@@ -155,3 +171,147 @@ def _assign_confidence(
     return backend(
         data, score_column=score_column, desc=desc, **backend_kwargs
     )
+
+
+def _assign_confidence_mult_lvl(
+    dset: PsmDataset,
+    score_column,
+    desc,
+    pep_fdr_type,
+    backend,
+    **backend_kwargs,
+) -> _ConfidenceDataset:
+    """
+    Compute confidence estimates for a single dataset by querying appropriate data,
+    then invoking the backend implementation.
+    """
+    if pep_fdr_type not in {"psm-precursor", "psm-peptide"}:
+        raise ValueError(f"Unsupported multi-level type: {pep_fdr_type}")
+
+    levels = pep_fdr_type.split("-", 1)
+
+    assert levels[0] == "psm"
+    assert levels[1] in {"precursor", "peptide"}
+
+    psm_conf = _assign_confidence(
+        dset,
+        score_column=score_column,
+        desc=desc,
+        pep_fdr_type="psm-only",
+        backend=backend,
+        **backend_kwargs,
+    )
+
+    pep_conf = _assign_confidence(
+        dset,
+        score_column=score_column,
+        desc=desc,
+        pep_fdr_type=f"{levels[1]}-only",
+        backend=backend,
+        **backend_kwargs,
+    )
+
+    return join_confidence_levels([psm_conf, pep_conf], levels)
+
+
+def join_confidence_levels(
+    confs: _Iterable[_ConfidenceDataset], levels: _Iterable[str]
+) -> _ConfidenceDataset:
+    """
+    Given 2 datasets with q-values estimated at different levels, join them to give a single
+    dataset with _q_-values that require each PSM be accepted at _all_ levels to be accepted.
+
+    Parameters
+    ----------
+    confs: the list of datasets
+    levels: the confidence level of each dataset, of the form `["psm", "precursor" | "peptide"]`
+
+    Returns
+    -------
+    A `ConfidenceDataset` with separate columns for each level of confidence estimates (named
+    `{level}-qvalue`), and a `qvalue_column` giving _q_-values that require each PSM be accepted
+    at _all_ levels to be accepted.
+    """
+    if len(confs) != len(levels):
+        raise ValueError("Wrong number of levels!")
+
+    if len(confs) != 2:
+        raise ValueError("Can't handle more than two levels!")
+
+    psm_conf, pep_conf = confs
+
+    if levels[0] != "psm":
+        raise ValueError('Lowest level must be "psm"!')
+
+    if levels[1] == "precursor":
+        assert (
+            psm_conf.peptide_column in psm_conf.data.columns
+        ), "Peptide column missing from PSM results!"
+        assert (
+            pep_conf.peptide_column in pep_conf.data.columns
+        ), "Peptide column missing from prec/pep results!"
+        assert (
+            psm_conf.charge_column in psm_conf.data.columns
+        ), "Charge column missing from PSM results!"
+        assert (
+            pep_conf.charge_column in pep_conf.data.columns
+        ), "Charge column missing from prec/pep results!"
+        join_keys = {
+            "left": [psm_conf.peptide_column, psm_conf.charge_column],
+            "right": [pep_conf.peptide_column, pep_conf.charge_column],
+        }
+    elif levels[1] == "peptide":
+        assert (
+            psm_conf.peptide_column in psm_conf.data.columns
+        ), "Peptide column missing from PSM results!"
+        assert (
+            pep_conf.peptide_column in pep_conf.data.columns
+        ), "Peptide column missing from prec/pep results!"
+        join_keys = {
+            "left": [psm_conf.peptide_column],
+            "right": [pep_conf.peptide_column],
+        }
+    else:
+        raise ValueError(f"Invalid level: {levels[1]}")
+
+    for col in join_keys["left"]:
+        assert (
+            col in psm_conf.data.columns
+        ), f"Did not find {col} in {psm_conf.data.columns}"
+
+    for col in join_keys["right"]:
+        assert (
+            col in pep_conf.data.columns
+        ), f"Did not find {col} in {pep_conf.data.columns}"
+
+    cond: pyspark.sql.Column = pyspark.sql.functions.lit(True)
+    for l, r in zip(join_keys["left"], join_keys["right"]):
+        cond = cond | (
+            pyspark.sql.functions.col(l) == pyspark.sql.functions.col(f"__{r}")
+        )
+
+    result = psm_conf.with_data(
+        psm_conf.data.withColumnRenamed(psm_conf.qvalue_column, "psm-qvalue")
+        .join(
+            pep_conf.data.select(
+                *[
+                    pyspark.sql.functions.col(c).alias(f"__{c}")
+                    for c in join_keys["right"]
+                ],
+                pep_conf.qvalues.alias(f"{levels[1]}-qvalue"),
+            ),
+            on=cond,
+            how="leftouter",
+        )
+        .withColumn(
+            "combined-qvalue",
+            # Filtering on the _greater_ q-value is equivalent to filtering to PSMs
+            # with q-value less than a threshold in BOTH levels.
+            pyspark.sql.functions.greatest(
+                "psm-qvalue", f"{levels[1]}-qvalue"
+            ),
+        ),
+        qvalue_column="combined-qvalue",
+    )
+
+    return result
