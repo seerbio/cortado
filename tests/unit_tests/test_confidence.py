@@ -104,7 +104,7 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     assert n_valid == n_psm
     if pi0 == 0.0:
         # if pi0 is 0, all q-values should be 0
-        assert n_zero == n_psm
+        assert n_nil == n_psm
 
     if pi0 == 1.0:
         # if pi0 is 1, all q-values should be 1
