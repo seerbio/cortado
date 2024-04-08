@@ -93,11 +93,13 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
     assert pi0 >= 0 and pi0 <= 1
 
-    #data = conf.data.toPandas()
-    #qvals = data[conf.qvalue_column].values
+    # data = conf.data.toPandas()
+    # qvals = data[conf.qvalue_column].values
 
     n_psm = conf.data.count()
-    n_valid = conf.data.filter((conf.qvalues >= 0.0) & (conf.qvalues <= 1.0)).count()
+    n_valid = conf.data.filter(
+        (conf.qvalues >= 0.0) & (conf.qvalues <= 1.0)
+    ).count()
     n_nil = conf.data.filter(conf.qvalues == 0.0).count()
     n_one = conf.data.filter(conf.qvalues == 1.0).count()
 
@@ -112,18 +114,33 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
 
     if pep_fdr_type == "peptide-only":
         # Assert we only get one q-value per peptide
-        assert conf.data.select(conf.peptides).dropDuplicates().count() == n_psm
+        assert (
+            conf.data.select(conf.peptides).dropDuplicates().count() == n_psm
+        )
     elif pep_fdr_type == "precursor-only":
         # Assert we only get one q-value per peptide
-        assert conf.data.select(conf.peptides, conf.charges).dropDuplicates().count() == n_psm
+        assert (
+            conf.data.select(conf.peptides, conf.charges)
+            .dropDuplicates()
+            .count()
+            == n_psm
+        )
     elif pep_fdr_type == "psm-only":
-        n_inp_pep = dataset.data.select(dataset.peptides).dropDuplicates().count()
+        n_inp_pep = (
+            dataset.data.select(dataset.peptides).dropDuplicates().count()
+        )
         if n_inp_pep == dataset.data.count():
             # No duplicate peptides in input
-            assert conf.data.select(conf.peptides).dropDuplicates().count() == n_psm
+            assert (
+                conf.data.select(conf.peptides).dropDuplicates().count()
+                == n_psm
+            )
         else:
             # Some peptides were duplicated in input
             # Assert we get multiple q-values for at least some peptides
-            assert conf.data.select(conf.peptides).dropDuplicates().count() < n_psm
+            assert (
+                conf.data.select(conf.peptides).dropDuplicates().count()
+                < n_psm
+            )
 
     # TODO: other assertions
