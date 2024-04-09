@@ -286,7 +286,7 @@ def join_confidence_levels(
 
     cond: pyspark.sql.Column = pyspark.sql.functions.lit(True)
     for l, r in zip(join_keys["left"], join_keys["right"]):
-        cond = cond | (
+        cond = cond & (
             pyspark.sql.functions.col(l) == pyspark.sql.functions.col(f"__{r}")
         )
 

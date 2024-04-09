@@ -155,5 +155,9 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
                 conf.data.select(conf.peptides).dropDuplicates().count()
                 < n_psm
             )
+    else:
+        assert pep_fdr_type in {"psm-precursor", "psm-peptide"}
+
+        assert conf.data.count() <= dataset.data.count()
 
     # TODO: other assertions
