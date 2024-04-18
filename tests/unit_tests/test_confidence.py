@@ -83,6 +83,11 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     """Test that we can compute confidence at the PSM level"""
     dataset, dataset_kws = dataset_info
 
+    if backend == "none" and not isinstance(dataset, ConfidenceDataset):
+        pytest.skip(
+            'Can\'t test "none" backend without confidence result as input!'
+        )
+
     if "precursor" in pep_fdr_type:
         if (
             not hasattr(dataset, "charge_column")
