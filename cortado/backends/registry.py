@@ -6,6 +6,7 @@ import logging as _logging
 
 from .crema import run_crema as _run_crema
 from .blocking import run_blocking_mixmax as _run_blocking_mixmax
+from .none import backend_none as _backend_none
 
 # Once the min supported version reaches 3.10, the standard library should
 # be used like so -> from importlib.metadata import entry_points
@@ -16,6 +17,7 @@ _logger = _logging.getLogger(__name__)
 _backends = {
     "crema": _run_crema,
     "blocking_mixmax": _run_blocking_mixmax,
+    "none": _backend_none,
 }
 _plugins = None
 
