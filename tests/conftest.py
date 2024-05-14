@@ -154,7 +154,7 @@ def multifile_psms(spark_session, multifile_crux_df):
     return PsmDataset(
         psms=spark_session.createDataFrame(df),
         target_column="target",
-        spectrum_columns=["scan", "spectrum precursor m/z"],
+        spectrum_columns=["file", "scan", "spectrum precursor m/z"],
         score_columns=["combined p-value", "x"],
         peptide_column="sequence",
         protein_column="protein id",
