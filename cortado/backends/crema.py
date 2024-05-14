@@ -57,17 +57,19 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
         )
     tgt_column = dataset.target_column
 
+    join_columns = list(
+        set(
+            [
+                tgt_column,
+                dataset.peptide_column,
+                *dataset.spectrum_columns,
+                *(c for c in [dataset.charge_column] if c is not None),
+            ]
+        )
+    )
+
     columns = {
-        tgt_column,
-        dataset.peptide_column,
-        *dataset.spectrum_columns,
-        *(
-            # suboptimal to collect this with everything else!
-            c
-            for c in [dataset.charge_column, dataset.protein_column]
-            if c is not None
-        ),
-        *dataset.score_columns,  # suboptimal to collect this with everything else!
+        *join_columns,
         score_column,
     }
     assert (
@@ -80,10 +82,10 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     # scores to be transformed; it's easiest to do that here.
     score_tgt = data.select(
         [
+            *columns,
             (_col(score_column) if not desc else (-_col(score_column))).alias(
                 "__score"
             ),
-            *columns,
         ]
     ).sort("__score", ascending=False)
 
@@ -113,6 +115,18 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     # memory, so this is much easier.
     result_df = score_tgt_df[tgt].reset_index()
     result_df["q-value"] = _pd.Series(qvals[::-1])
+    result_df.drop(
+        [
+            c
+            for c in [
+                "__score",
+                score_column,
+            ]
+            if c not in join_columns
+        ],
+        axis="columns",
+        inplace=True,
+    )
 
     assert "q-value" in result_df.columns
 
@@ -125,9 +139,13 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     )
 
     result = _ConfidenceDataset(
-        result_spark_df,
+        dataset.data.filter(dataset.targets).join(
+            result_spark_df,
+            on=join_columns,
+            how="inner",
+        ),
         target_column=dataset.target_column,
-        score_columns=list({*dataset.score_columns, score_column}),
+        score_columns=list(set([score_column, *dataset.score_columns])),
         spectrum_columns=dataset.spectrum_columns,
         peptide_column=dataset.peptide_column,
         charge_column=dataset.charge_column,
