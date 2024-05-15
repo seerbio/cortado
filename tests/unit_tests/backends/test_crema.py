@@ -28,8 +28,8 @@ def test_crema_mixmax_reference(dataset_info):
 
     target_column = dataset.target_column
 
-    exp = run_crema(dataset, method="mixmax", **dataset_kws)
-    pi0 = exp.pi0
+    crema_res = run_crema(dataset, method="mixmax", **dataset_kws)
+    pi0 = crema_res.pi0
     print(f"crema gave {pi0=}")
 
     assert 0 < pi0 < 1, f"Invalid pi0 from crema: {pi0}"
@@ -92,7 +92,11 @@ def test_crema_mixmax_reference(dataset_info):
     print("\nReference results:")
     print(data_df)
 
-    exp_df = exp.data.toPandas().assign(
+    res_df = crema_res.data.toPandas().sort_values(
+        [score_col, target_column], ascending=[desc, True]
+    )
+
+    res_df = res_df.loc[res_df[target_column]].assign(
         **{
             "expected q-value": _fdr2qvalue(
                 *[
@@ -103,11 +107,11 @@ def test_crema_mixmax_reference(dataset_info):
         }
     )
     print("\nCrema results:")
-    print(exp_df)
+    print(res_df)
 
     np.testing.assert_allclose(
-        exp_df["q-value"],
-        exp_df["expected q-value"],
+        res_df["q-value"],
+        res_df["expected q-value"],
         atol=0.0001,
     )
 

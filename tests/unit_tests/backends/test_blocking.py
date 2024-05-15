@@ -102,27 +102,28 @@ def _test_spark_blocking_mixmax(dataset, num_blocks, **dataset_kws):
         .toPandas()
     )
 
+    joined = qvals[[score_col, target_column, "q-value_lwr", "q-value"]].merge(
+        exp_df[[score_col, target_column, "q-value"]].rename(
+            {"q-value": "exp_q-value"}, axis="columns"
+        ),
+        on=[score_col, target_column],
+    )
+
     print(
-        pd.concat(
-            [
-                exp_df[[score_col, "q-value"]].reset_index(drop=True),
-                qvals[[score_col, "q-value_lwr", "q-value"]].reset_index(
-                    drop=True
-                ),
-            ],
-            axis="columns",
-        )[
+        joined[
             ~(
                 (
-                    (exp_df["q-value"] >= qvals["q-value_lwr"])
+                    (joined["exp_q-value"] >= joined["q-value_lwr"])
                     | np.isclose(
-                        exp_df["q-value"], qvals["q-value_lwr"], atol=0.00015
+                        joined["exp_q-value"],
+                        joined["q-value_lwr"],
+                        atol=0.00015,
                     )
                 )
                 & (
-                    (exp_df["q-value"] <= qvals["q-value"])
+                    (joined["exp_q-value"] <= joined["q-value"])
                     | np.isclose(
-                        exp_df["q-value"], qvals["q-value"], atol=0.00015
+                        joined["exp_q-value"], joined["q-value"], atol=0.00015
                     )
                 )
             )
@@ -146,22 +147,18 @@ def _test_spark_blocking_mixmax(dataset, num_blocks, **dataset_kws):
         qvals["q-value_lwr"] <= qvals["q-value"]
     ), "Spark impl. returned bounds on the wrong side!"
 
-    # Sanity check before comparing with crema
-    np.testing.assert_allclose(
-        exp_df[score_col],
-        qvals[score_col],
-        rtol=0.0005,  # 0.05% tolerance
-        err_msg="Score arrays differed",
-    )
-
     # Assert our estimates bound crema's, but allowing an 0.015% FDR absolute error at the endpoints
     assert all(
         (
-            (exp_df["q-value"] >= qvals["q-value_lwr"])
-            | np.isclose(exp_df["q-value"], qvals["q-value_lwr"], atol=0.00015)
+            (joined["exp_q-value"] >= joined["q-value_lwr"])
+            | np.isclose(
+                joined["exp_q-value"], joined["q-value_lwr"], atol=0.00015
+            )
         )
         & (
-            (exp_df["q-value"] <= qvals["q-value"])
-            | np.isclose(exp_df["q-value"], qvals["q-value"], atol=0.00015)
+            (joined["exp_q-value"] <= joined["q-value"])
+            | np.isclose(
+                joined["exp_q-value"], joined["q-value"], atol=0.00015
+            )
         )
     ), "Spark impl. returned q-value conf. interval that doesn't cover crema's result!"
