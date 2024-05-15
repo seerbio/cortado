@@ -107,21 +107,28 @@ def _test_spark_blocking_mixmax(dataset, num_blocks, **dataset_kws):
             {"q-value": "exp_q-value"}, axis="columns"
         ),
         on=[score_col, target_column],
-    )[
-        ~(
-            (
-                (exp_df["q-value"] >= qvals["q-value_lwr"])
-                | np.isclose(
-                    exp_df["q-value"], qvals["q-value_lwr"], atol=0.00015
+    )
+
+    print(
+        joined[
+            ~(
+                (
+                    (joined["exp_q-value"] >= joined["q-value_lwr"])
+                    | np.isclose(
+                        joined["exp_q-value"],
+                        joined["q-value_lwr"],
+                        atol=0.00015,
+                    )
+                )
+                & (
+                    (joined["exp_q-value"] <= joined["q-value"])
+                    | np.isclose(
+                        joined["exp_q-value"], joined["q-value"], atol=0.00015
+                    )
                 )
             )
-            & (
-                (exp_df["q-value"] <= qvals["q-value"])
-                | np.isclose(exp_df["q-value"], qvals["q-value"], atol=0.00015)
-            )
-        )
-    ]
-    print(joined)
+        ]
+    )
 
     # Sanity check
     assert all(
