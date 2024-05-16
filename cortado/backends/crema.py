@@ -95,7 +95,7 @@ def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
     # Build transformed arrays that will be passed to the backend
 
     score = score_tgt_df["__score"].to_numpy()
-    tgt = score_tgt_df[tgt_column]
+    tgt = score_tgt_df[tgt_column].astype(bool)
 
     # qvalues.py::calculate_mixmax_qval expects target scores
     # and decoy scores to be sorted from worst to best
