@@ -16,6 +16,7 @@ import numpy as np
 from numba import njit as _njit
 import numpy as _np
 import pandas as _pd
+from scipy.ndimage import uniform_filter1d as _uniform_filter1d
 from pyspark.sql import Column as _Col
 from pyspark.sql import functions as _fns
 
@@ -73,9 +74,11 @@ def run_blocking_mixmax(
 
     if pi0 == 1.0:
         # Singular case: all targets are false, all q-values are 1.0
-        qval_df = dataset.data.withColumn("q-value", _fns.lit(1.0)).withColumn(
-            "q-value_lwr", _fns.lit(1.0)
-        )
+        qval_df = dataset.data.withColumns({
+            "q-value": _fns.lit(1.0),
+            "q-value_lwr": _fns.lit(1.0),
+            "pep": _fns.lit(1.0)
+        })
     else:
         qval_df = compute_mixmax_spark_blocking_local(
             dataset, score_column, desc, pi0, **kwargs
@@ -103,6 +106,7 @@ def compute_mixmax_spark_blocking_local(
     desc: bool,
     pi0: float,
     num_blocks: int = 100000,
+    pep_filter_frac: float = None,
 ):
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
@@ -258,14 +262,17 @@ def compute_mixmax_spark_blocking_local(
             ),
         )
 
-    cols, arrs = calculate_mixmax_qval_blocked(
-        *[
-            pd_blocks[c].to_numpy()
-            for c in ["__max_score", "__num_targets", "__num_decoys"]
-        ]
-    )
+    scores, tgts, decs = [
+        pd_blocks[c].to_numpy()
+        for c in ["__max_score", "__num_targets", "__num_decoys"]
+    ]
 
-    pd_blocks = pd_blocks.assign(**dict(zip(cols, arrs)))
+    cols, arrs = calculate_mixmax_qval_blocked(scores, tgts, decs)
+
+    pd_blocks = pd_blocks.assign(
+        **dict(zip(cols, arrs)),
+        pep=estimate_pep(tgts, decs, frac=pep_filter_frac),
+    )
 
     block_fdr_data = dataset.data.sparkSession.createDataFrame(
         pd_blocks[
@@ -273,6 +280,7 @@ def compute_mixmax_spark_blocking_local(
                 "__block",
                 "q-value",
                 "q-value_lwr",
+                "pep",
             ]
         ],
         verifySchema=False,
@@ -377,3 +385,41 @@ def apply_spark_blocking(
     assert "__block" in blocks.columns, str(blocks.columns)
 
     return blocks, data
+
+
+def estimate_pep(tgts, decs, frac=None):
+    """
+    Estimate posterior error probabilities (PEP) from target/decoy counts within blocks.
+    First, the proportion of decoys within each block is computed, then a filter is applied
+    to produce a smoothed, monotonically-increasing result.
+
+    Parameters
+    ----------
+    tgts (numpy.array): the target counts for each block, ordered from best to worst score
+    decs (numpy.array): the decoy counts for each block, ordered from best to worst score
+    frac (float, default: 0.05): the proportion of blocks to use as the smoothing filter's size
+
+    Returns
+    -------
+    A Numpy array containing the estimated posterior error probabilities for each block
+    """
+    if frac is None or frac <= 0:
+        frac = 0.05
+
+    peps_est = decs / (tgts + decs)
+
+    peps = np.maximum.accumulate(
+        _uniform_filter1d(
+            peps_est,
+            size=max(
+                2,
+                min(
+                    len(tgts),
+                    int(len(tgts) * frac)
+                )
+            ),
+            mode="nearest",
+        )
+    )
+
+    return peps
