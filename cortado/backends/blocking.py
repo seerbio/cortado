@@ -87,11 +87,13 @@ def run_blocking_mixmax(
         )
 
     assert "q-value" in qval_df.columns
+    assert "pep" in qval_df.columns
 
     return _ConfidenceDataset(
         qval_df,
         pi0=pi0,
         qvalue_column="q-value",
+        errprob_column="pep",
         target_column=dataset.target_column,
         spectrum_columns=dataset.spectrum_columns,
         score_columns=dataset.score_columns,
