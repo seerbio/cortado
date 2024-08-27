@@ -74,11 +74,13 @@ def run_blocking_mixmax(
 
     if pi0 == 1.0:
         # Singular case: all targets are false, all q-values are 1.0
-        qval_df = dataset.data.withColumns({
-            "q-value": _fns.lit(1.0),
-            "q-value_lwr": _fns.lit(1.0),
-            "pep": _fns.lit(1.0)
-        })
+        qval_df = dataset.data.withColumns(
+            {
+                "q-value": _fns.lit(1.0),
+                "q-value_lwr": _fns.lit(1.0),
+                "pep": _fns.lit(1.0),
+            }
+        )
     else:
         qval_df = compute_mixmax_spark_blocking_local(
             dataset, score_column, desc, pi0, **kwargs
@@ -411,13 +413,7 @@ def estimate_pep(tgts, decs, frac=None):
     peps = np.maximum.accumulate(
         _uniform_filter1d(
             peps_est,
-            size=max(
-                2,
-                min(
-                    len(tgts),
-                    int(len(tgts) * frac)
-                )
-            ),
+            size=max(2, min(len(tgts), int(len(tgts) * frac))),
             mode="nearest",
         )
     )
