@@ -78,7 +78,7 @@ def run_blocking_mixmax(
             {
                 "q-value": _fns.lit(1.0),
                 "q-value_lwr": _fns.lit(1.0),
-                "pep": _fns.lit(1.0),
+                "errprob": _fns.lit(1.0),
             }
         )
     else:
@@ -87,13 +87,13 @@ def run_blocking_mixmax(
         )
 
     assert "q-value" in qval_df.columns
-    assert "pep" in qval_df.columns
+    assert "errprob" in qval_df.columns
 
     return _ConfidenceDataset(
         qval_df,
         pi0=pi0,
         qvalue_column="q-value",
-        errprob_column="pep",
+        errprob_column="errprob",
         target_column=dataset.target_column,
         spectrum_columns=dataset.spectrum_columns,
         score_columns=dataset.score_columns,
@@ -110,7 +110,7 @@ def compute_mixmax_spark_blocking_local(
     desc: bool,
     pi0: float,
     num_blocks: int = 100000,
-    pep_filter_frac: float = None,
+    errprob_filt_frac: float = None,
 ):
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
@@ -275,7 +275,7 @@ def compute_mixmax_spark_blocking_local(
 
     pd_blocks = pd_blocks.assign(
         **dict(zip(cols, arrs)),
-        pep=estimate_pep(tgts, decs, frac=pep_filter_frac),
+        errprob=estimate_pep(tgts, decs, frac=errprob_filt_frac),
     )
 
     block_fdr_data = dataset.data.sparkSession.createDataFrame(
@@ -284,7 +284,7 @@ def compute_mixmax_spark_blocking_local(
                 "__block",
                 "q-value",
                 "q-value_lwr",
-                "pep",
+                "errprob",
             ]
         ],
         verifySchema=False,
