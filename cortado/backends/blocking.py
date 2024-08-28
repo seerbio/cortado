@@ -410,7 +410,7 @@ def estimate_pep(tgts, decs, frac=None):
     if frac is None or frac <= 0:
         frac = 0.05
 
-    peps_est = decs / (tgts + decs)
+    peps_est = decs / (tgts + decs) * tgts.sum() / decs.sum()
 
     peps = np.maximum.accumulate(
         _uniform_filter1d(
