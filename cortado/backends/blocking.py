@@ -350,8 +350,8 @@ def apply_spark_blocking(
         for d in iter:
             yield d.groupby("__block").agg(
                 **{
-                    "__min_score": (score_column_name, _np.min),
-                    "__max_score": (score_column_name, _np.max),
+                    "__min_score": (score_column_name, "min"),
+                    "__max_score": (score_column_name, "max"),
                     "__num_targets": (
                         target_column_name,
                         lambda t: t.astype(int).sum(),
