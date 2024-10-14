@@ -130,6 +130,22 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
         # if pi0 is 1, all q-values should be 1
         assert n_one == n_psm
 
+    if getattr(conf, "errprob_column", None) is not None:
+        n_valid = conf.data.filter(
+            (conf.errprobs >= 0.0) & (conf.errprobs <= 1.0)
+        ).count()
+        n_nil = conf.data.filter(conf.errprobs == 0.0).count()
+        n_one = conf.data.filter(conf.errprobs == 1.0).count()
+
+        assert n_valid == n_psm
+        if pi0 == 0.0:
+            # if pi0 is 0, all q-values should be 0
+            assert n_nil == n_psm
+
+        if pi0 == 1.0:
+            # if pi0 is 1, all q-values should be 1
+            assert n_one == n_psm
+
     if pep_fdr_type == "peptide-only":
         # Assert we only get one q-value per peptide
         assert (
