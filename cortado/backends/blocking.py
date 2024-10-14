@@ -419,5 +419,9 @@ def estimate_pep(tgts, decs, frac=None):
             mode="nearest",
         )
     )
+    peps = np.minimum(peps, 1.0)
+
+    assert np.all(peps >= 0), "Some PEPs were negative (or NaN)!"
+    assert np.all(peps <= 1.0), "Some PEPs were > 1.0 (or NaN)!"
 
     return peps
