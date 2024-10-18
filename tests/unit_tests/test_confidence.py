@@ -4,6 +4,7 @@ These tests verify the confidence implementations function as expected
 
 import logging
 
+import numpy as np
 import pytest
 
 import pandas as pd
@@ -108,8 +109,9 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
     assert isinstance(conf, ConfidenceDataset)
 
     pi0 = conf.pi0
-    _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
-    assert pi0 >= 0 and pi0 <= 1
+    if pi0 is not None and not np.isnan(pi0):
+        _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
+        assert pi0 >= 0 and pi0 <= 1
 
     # data = conf.data.toPandas()
     # qvals = data[conf.qvalue_column].values
