@@ -48,9 +48,12 @@ def run_counting(
 
     qval_df = (
         dset.data.sort(
-            _score_col.asc_nulls_last()
-            if desc
-            else _score_col.desc_nulls_last()
+            (
+                _score_col.asc_nulls_last()
+                if desc
+                else _score_col.desc_nulls_last()
+            ),
+            dset.targets.asc(),  # conservatively handle ties by making decoys "better"
         )
         .select(
             "*",
