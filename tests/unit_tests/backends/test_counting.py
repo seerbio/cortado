@@ -1,6 +1,5 @@
 import logging
 import numpy.testing
-import polars as pl
 
 import pytest
 
