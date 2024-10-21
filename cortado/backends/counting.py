@@ -69,6 +69,10 @@ def run_counting(
                 / _fns.lit(decoy_ratio)
             ).over(_Window.rowsBetween(0, _Window.unboundedFollowing)),
         )
+        .drop(
+            "__cum_tgts",
+            "__cum_decs",
+        )
     )
 
     return _ConfidenceDataset(

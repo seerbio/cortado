@@ -19,33 +19,29 @@ def test_counting_decoy_ratio(dataset_info):
 
     ref_res = run_counting(dataset, **dataset_kws)
 
-    ratio_res = run_counting(dataset, **dataset_kws, decoy_ratio=ratio)
-
-    check_df = pl.from_pandas(
-        ref_res.data.select(
-            dataset.peptide_column,
-            dataset_kws["score_column"],
-            ref_res.targets.alias("ref_tgt"),
-            ref_res.qvalues.alias("ref_qvalue"),
-        )
-        .join(
-            ratio_res.data.select(
-                dataset.peptide_column,
-                dataset_kws["score_column"],
-                ratio_res.targets.alias("ratio_tgt"),
-                ratio_res.qvalues.alias("ratio_qvalue"),
-            ),
-            on=[
-                dataset.peptide_column,
-                dataset_kws["score_column"],
-            ],  # should be good enough
-        )
-        .toPandas()
+    ratio_res = run_counting(
+        ref_res.with_data(
+            ref_res.data.withColumnRenamed(
+                ref_res.qvalue_column,
+                "ref_qvalue",
+            )
+        ),
+        **dataset_kws,
+        decoy_ratio=ratio,
     )
+
+    assert (n := ref_res.data.count()) == ratio_res.data.count()
+
+    check_df = ratio_res.data.withColumnRenamed(
+        ratio_res.qvalue_column,
+        "ratio_qvalue",
+    ).toPandas()
+
+    assert len(check_df) == n
 
     logging.info(check_df)
 
     numpy.testing.assert_equal(
-        check_df.get_column("ref_qvalue").to_numpy(),
-        ratio * check_df.get_column("ratio_qvalue").to_numpy(),
+        check_df["ref_qvalue"].to_numpy(),
+        ratio * check_df["ratio_qvalue"].to_numpy(),
     )
