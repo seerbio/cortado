@@ -7,6 +7,7 @@ import logging
 import numpy as np
 import polars as pl
 import pytest
+from pyspark.sql import functions as fns
 
 from cortado.protein import assign_protein_confidence
 from wheely.mammoth.proteins import *
@@ -34,7 +35,7 @@ def protein_dataset_info1(spark_session):
                     [f"protein{i}" for i in range(n)],
                     tgts,
                     rand.random(n, dtype=np.float64)
-                    - (rand.random(n, dtype=np.float64) * 0.1 * tgts),
+                    - (rand.random(n, dtype=np.float64) * (~tgts).astype(int)),
                 ],
                 orient="col",
                 schema=["protein_group", "target", "score"],
@@ -62,6 +63,15 @@ def test_confidence(protein_dataset_info, method):
         dataset,
         **dataset_kws,
         method=method,
+    )
+
+    _logger.info(
+        "Got result: %s",
+        conf.data.sort(
+            dataset_kws["score_column"]
+            if dataset_kws["desc"]
+            else fns.col(dataset_kws["score_column"]).desc()
+        ).toPandas(),
     )
 
     assert conf is not None

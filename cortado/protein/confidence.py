@@ -15,6 +15,7 @@ from pyspark.sql import (
 from wheely.mammoth.proteins import (
     ProteinDataset as _ProteinDataset,
     ProteinConfidenceDataset as _ProteinConfidenceDataset,
+    ProteinConfidenceDataset,
 )
 
 _logger = _logging.getLogger(__name__)
@@ -46,6 +47,7 @@ def assign_protein_confidence(
     """
 
     data = dset.data.select(
+        dset.proteins,
         _fns.col(score_column).alias("__score"),
         dset.targets.alias("__target"),
     ).toPandas()
@@ -54,7 +56,7 @@ def assign_protein_confidence(
         qvalues = _tdc(
             data["__score"],
             data["__target"],
-            desc=desc,
+            desc=not desc,  # weirdly, the sense of this is inverted in crema
         )
     elif method == "mixmax":
         # TODO
@@ -62,7 +64,24 @@ def assign_protein_confidence(
     else:
         raise ValueError(f"Unsupported method {method}")
 
-    _logger.debug("Got qvalues: %s", qvalues)
+    data["q-value"] = qvalues
 
-    # TODO
-    raise NotImplementedError("TODO")
+    return ProteinConfidenceDataset(
+        dset.data.join(
+            dset.data.sparkSession.createDataFrame(
+                data[[dset.protein_column, "q-value"]]
+            ),
+            on=dset.protein_column,
+        ),
+        protein_column=dset.protein_column,
+        target_column=dset.target_column,
+        score_columns=[
+            "q-value",
+            score_column,
+            *(c for c in dset.score_columns if c != score_column),
+        ],
+        protein_delim=dset.protein_delim,
+        qvalue_column="q-value",
+        errprob_column=None,
+        pi0=None,
+    )
