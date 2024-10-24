@@ -5,6 +5,7 @@ from typing import (
 )
 
 from crema.qvalues import (
+    mixmax as _mixmax,
     tdc as _tdc,
 )
 from pyspark.sql import (
@@ -58,9 +59,32 @@ def assign_protein_confidence(
             data["__target"],
             desc=not desc,  # weirdly, the sense of this is inverted in crema
         )
+        pi0 = None
     elif method == "mixmax":
-        # TODO
-        raise NotImplementedError("TODO")
+        # Sort worst-to-best
+        data = data.sort_values(
+            "__score",
+            ascending=not desc,
+        )
+
+        # These must be sorted best-to-worst
+        score = data["__score"].to_numpy()[::-1]
+        tgt = data["__target"].astype(bool)[::-1]
+
+        # qvalues.py::calculate_mixmax_qval expects target scores
+        # and decoy scores to be sorted from worst to best
+        tgt_scores = data[tgt]["__score"].to_numpy()
+        dec_scores = data[~tgt]["__score"].to_numpy()
+
+        # The returned q-values are sorted from worst to best, so they must be reversed to match the frame.
+        pi0, qvalues = _mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
+
+        # We only get reseults for targets, so filter the result dataframe
+        assert (
+            len(qvalues) == tgt.sum()
+        ), f"Got unexpected number of q-values: {len(qvalues)} (expected: {tgt.sum()})"
+
+        data = data[data["__target"]]
     else:
         raise ValueError(f"Unsupported method {method}")
 
@@ -72,6 +96,7 @@ def assign_protein_confidence(
                 data[[dset.protein_column, "q-value"]]
             ),
             on=dset.protein_column,
+            how="left",
         ),
         protein_column=dset.protein_column,
         target_column=dset.target_column,
@@ -83,5 +108,5 @@ def assign_protein_confidence(
         protein_delim=dset.protein_delim,
         qvalue_column="q-value",
         errprob_column=None,
-        pi0=None,
+        pi0=pi0,
     )
