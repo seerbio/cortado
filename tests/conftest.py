@@ -252,6 +252,8 @@ def multifile_real_psms_precursors(multifile_real_df):
             spectrum_columns,
             score_columns,
             peptide_column,
+            protein_column=None,
+            protein_delim=None,
             **kwargs,
         ):
             PrecursorDatasetBase.__init__(
@@ -270,6 +272,8 @@ def multifile_real_psms_precursors(multifile_real_df):
                 score_columns=score_columns,
                 peptide_column=peptide_column,
                 charge_column=charge_column,
+                protein_column=protein_column,
+                protein_delim=protein_delim,
                 **kwargs,
             )
 
@@ -285,6 +289,8 @@ def multifile_real_psms_precursors(multifile_real_df):
                         spectrum_columns=self.spectrum_columns,
                         score_columns=self.score_columns,
                         peptide_column=self.peptide_column,
+                        protein_column=self.protein_column,
+                        protein_delim=self.protein_delim,
                     ),
                     **kwargs,
                 ),

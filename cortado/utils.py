@@ -286,9 +286,9 @@ def fdr_to_qvalue_unsorted(
 def reduce_to_level(
     dset: _PsmDataset,
     level: _Literal["peptide-only", "precursor-only"],
-    score_column: str,
+    score_column: _Union[str, _PsCol],
     desc: bool = False,
-):
+) -> _PsmDataset:
     """
     Reduce the given dataset to a higher level by taking the best PSM for each peptide or precursor.
 
@@ -297,7 +297,7 @@ def reduce_to_level(
     dset : PsmDataset
     level : str
         One of "peptide-only" or "precursor-only"
-    score_column : str
+    score_column : str|pyspark.sql.Column
     desc : bool
         True if lower scores are better
 
@@ -327,7 +327,11 @@ def reduce_to_level(
             f'Unsupported level: {level}. Only "peptide-only" and "precursor-only" are supported!'
         )
 
-    scores = _fns.col(score_column)
+    if isinstance(score_column, _PsCol):
+        scores = score_column
+    else:
+        scores = _fns.col(score_column)
+
     window = (
         _PsWindow.partitionBy(*group_by)
         # best first; we will take rank 1
