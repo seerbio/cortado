@@ -67,7 +67,7 @@ def assign_protein_confidence(
             ascending=not desc,
         )
 
-        # These must be sorted best-to-worst
+        # These must be sorted best-to-worst, so we reverse them
         score = data["__score"].to_numpy()[::-1]
         tgt = data["__target"].astype(bool)[::-1]
 
@@ -76,10 +76,10 @@ def assign_protein_confidence(
         tgt_scores = data[tgt]["__score"].to_numpy()
         dec_scores = data[~tgt]["__score"].to_numpy()
 
-        # The returned q-values are sorted from worst to best, so they must be reversed to match the frame.
+        # The returned q-values are sorted from worst to best
         pi0, qvalues = _mixmax(tgt_scores, dec_scores, score, tgt.to_numpy())
 
-        # We only get reseults for targets, so filter the result dataframe
+        # We only get results for targets
         assert (
             len(qvalues) == tgt.sum()
         ), f"Got unexpected number of q-values: {len(qvalues)} (expected: {tgt.sum()})"
@@ -96,7 +96,7 @@ def assign_protein_confidence(
                 data[[dset.protein_column, "q-value"]]
             ),
             on=dset.protein_column,
-            how="left",
+            how="inner",  # if not all rows get q-values, exclude them
         ),
         protein_column=dset.protein_column,
         target_column=dset.target_column,
