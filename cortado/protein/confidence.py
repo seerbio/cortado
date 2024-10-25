@@ -1,3 +1,7 @@
+"""
+`cortado.proteins.confidence` -- methods for protein confidence estimation
+"""
+
 import logging as _logging
 from typing import (
     Literal as _Literal,

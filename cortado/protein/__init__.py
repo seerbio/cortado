@@ -4,5 +4,4 @@
 
 from .confidence import assign_protein_confidence
 
-# TODO
-# from .scoring import score_proteins
+from .scoring import score_proteins
