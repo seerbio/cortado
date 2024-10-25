@@ -55,22 +55,26 @@ def method(request):
     return request.param
 
 
-def test_confidence(protein_dataset_info, method):
+@pytest.mark.parametrize("score_col_type", [str, fns.col])
+def test_confidence(protein_dataset_info, score_col_type, method):
     """Test that we can compute confidence at the PSM level"""
     dataset, dataset_kws = protein_dataset_info
 
+    score_column = dataset_kws.pop("score_column")
+
     conf = assign_protein_confidence(
         dataset,
-        **dataset_kws,
+        score_column=score_col_type(score_column),
         method=method,
+        **dataset_kws,
     )
 
     _logger.info(
         "Got result: %s",
         conf.data.sort(
-            dataset_kws["score_column"]
+            score_column
             if dataset_kws["desc"]
-            else fns.col(dataset_kws["score_column"]).desc()
+            else fns.col(score_column).desc()
         ).toPandas(),
     )
 
