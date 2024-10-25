@@ -1,14 +1,63 @@
 import logging
 
+from pyspark.sql import functions as fns
 import pytest
+
+from wheely.mammoth import ConfidenceDataset
 
 from cortado.protein import score_proteins
 
 logger = logging.getLogger(__name__)
 
 
-@pytest.mark.parametrize("rollup_level", ["peptide", "precursor"])
+@pytest.fixture(params=["peptide", "precursor"])
+def rollup_level(request):
+    return request.param
+
+
 def test_protein_score(dataset_info, rollup_level):
+    _do_test(dataset_info, rollup_level)
+
+
+def test_protein_score_default(dataset_info, rollup_level):
+    dset, kws = dataset_info
+
+    # Remove score spec from kws, if present
+    kws = kws.copy()
+    score_col = kws.pop("score_column", None)
+    desc = kws.pop("desc", None)
+
+    if not isinstance(dset, ConfidenceDataset):
+        if score_col is None or desc is None:
+            pytest.skip("Can't proceed without q-values or score_column")
+
+        assert score_col is not None and desc is not None
+
+        # Synthesize q-values
+        dset = ConfidenceDataset(
+            dset.data.withColumns(
+                {
+                    # Good enough 🤷
+                    "__qvalue": (1.0 / fns.col(c))
+                    for c in [score_col]
+                    if not desc
+                }
+            ),
+            target_column=dset.target_column,
+            peptide_column=dset.peptide_column,
+            spectrum_columns=dset.spectrum_columns,
+            score_columns=dset.score_columns,
+            charge_column=dset.charge_column,
+            protein_column=dset.protein_column,
+            protein_delim=dset.protein_delim,
+            qvalue_column=(score_col if desc else "__qvalue"),
+            errprob_column=(score_col if desc else "__qvalue"),
+        )
+
+    _do_test((dset, kws), rollup_level)
+
+
+def _do_test(dataset_info, rollup_level):
     dset, kws = dataset_info
 
     if dset.protein_column is None:
@@ -30,5 +79,20 @@ def test_protein_score(dataset_info, rollup_level):
 
     for c in res.columns:
         assert c in res.data.columns, f"Column {c} was missing from DataFrame!"
+
+    for c in res.score_columns:
+        assert c in res.columns
+
+    if getattr(dset, "qvalue_column", None) is not None:
+        cs = {"min_qvalue"}
+        assert all(
+            c in res.score_columns for c in cs
+        ), f"Missing score columns: {cs - set(res.score_columns)}"
+
+    if getattr(dset, "errprob_column", None) is not None:
+        cs = {"min_errprob", "nsp"}
+        assert all(
+            c in res.score_columns for c in cs
+        ), f"Missing score columns: {cs - set(res.score_columns)}"
 
     # TODO: assertions
