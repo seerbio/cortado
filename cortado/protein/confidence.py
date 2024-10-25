@@ -51,9 +51,12 @@ def assign_protein_confidence(
     ProteinConfidenceDataset
     """
 
+    if not isinstance(score_column, _Column):
+        score_column = _fns.col(score_column)
+
     data = dset.data.select(
         dset.proteins,
-        _fns.col(score_column).alias("__score"),
+        score_column.alias("__score"),
         dset.targets.alias("__target"),
     ).toPandas()
 
@@ -106,8 +109,8 @@ def assign_protein_confidence(
         target_column=dset.target_column,
         score_columns=[
             "q-value",
-            score_column,
-            *(c for c in dset.score_columns if c != score_column),
+            score_column.name,
+            *(c for c in dset.score_columns if c != score_column.name),
         ],
         protein_delim=dset.protein_delim,
         qvalue_column="q-value",
