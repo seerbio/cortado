@@ -9,6 +9,7 @@ that should be scalable, if inefficient.
 
 import logging as _logging
 from typing import (
+    Literal as _Literal,
     Optional as _Optional,
     Union as _Union,
 )
@@ -279,4 +280,66 @@ def fdr_to_qvalue_unsorted(
             )
         )
         .alias(result_col)
+    )
+
+
+def reduce_to_level(
+    dset: _PsmDataset,
+    level: _Literal["peptide-only", "precursor-only"],
+    score_column: str,
+    desc: bool = False,
+):
+    """
+    Reduce the given dataset to a higher level by taking the best PSM for each peptide or precursor.
+
+    Parameters
+    ----------
+    dset : PsmDataset
+    level : str
+        One of "peptide-only" or "precursor-only"
+    score_column : str
+    desc : bool
+        True if lower scores are better
+
+
+    Returns
+    -------
+    out : PsmDataset
+    """
+
+    # Compute best scoring PSM for each peptide
+
+    if level == "peptide-only":
+        group_by = [dset.peptides]
+    elif level == "precursor-only":
+        if hasattr(dset, "charges") and dset.charges is not None:
+            charges = dset.charges
+        elif hasattr(dset, "charge_column") and dset.charge_column:
+            charges = _fns.col(dset.charge_column)
+        else:
+            raise ValueError(
+                f"Can't apply precursor-only FDR! Dataset does not have a charge_column!"
+            )
+
+        group_by = [dset.peptides, charges]
+    else:
+        raise NotImplementedError(
+            f'Unsupported level: {level}. Only "peptide-only" and "precursor-only" are supported!'
+        )
+
+    scores = _fns.col(score_column)
+    window = (
+        _PsWindow.partitionBy(*group_by)
+        # best first; we will take rank 1
+        .orderBy(scores if desc else scores.desc())
+    )
+
+    return dset.with_data(
+        dset.data.select(
+            "*",
+            # Note: we use row_number() instead of rank() to (arbitrarily) resolve ties
+            _fns.row_number().over(window).alias("rank"),
+        )
+        .filter(_fns.col("rank") == 1)
+        .drop("rank"),
     )

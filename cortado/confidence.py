@@ -36,6 +36,7 @@ from crema.utils import listify
 from wheely.mammoth import PsmDataset, ConfidenceDataset as _ConfidenceDataset
 
 from .backends import get_backend as _get_backend
+from .utils import reduce_to_level as _reduce_to_level
 
 LOGGER = logging.getLogger(__name__)
 
@@ -117,50 +118,16 @@ def _assign_confidence(
             backend,
             **backend_kwargs,
         )
-    elif pep_fdr_type == "psm-only":
+
+    if pep_fdr_type == "psm-only":
         # No filtering performed; this will only work for small datasets (for some backends)!
         data = dset
     else:
-        # Compute best scoring PSM for each peptide
-
-        if pep_fdr_type == "peptide-only":
-            group_by = [dset.peptides]
-        elif pep_fdr_type == "precursor-only":
-            if hasattr(dset, "charges") and dset.charges is not None:
-                charges = dset.charges
-            elif hasattr(dset, "charge_column") and dset.charge_column:
-                charges = pyspark.sql.functions.col(dset.charge_column)
-            else:
-                raise ValueError(
-                    f"Can't apply precursor-only FDR! Dataset does not have a charge_column!"
-                )
-
-            group_by = [dset.peptides, charges]
-        else:
-            raise NotImplementedError(
-                f'Unsupported FDR type: {pep_fdr_type}. Only "peptide-only", "precursor-only" and "psm-only" are supported!'
-            )
-
-        if hasattr(data, "charge_column") and data.charge_column:
-            assert (
-                data.charge_column in data.data.columns
-            ), "Got a charge_column but it wasn't in the DataFrame!"
-
-        scores = getattr(dset.data, score_column)
-        window = (
-            pyspark.sql.Window.partitionBy(*group_by)
-            # best first; we will take rank 1
-            .orderBy(scores if desc else scores.desc())
-        )
-
-        data = dset.with_data(
-            dset.data.select(
-                "*",
-                # Note: we use row_number() instead of rank() to (arbitrarily) resolve ties
-                pyspark.sql.functions.row_number().over(window).alias("rank"),
-            )
-            .filter(pyspark.sql.functions.col("rank") == 1)
-            .drop("rank")
+        data = _reduce_to_level(
+            dset,
+            level=pep_fdr_type,
+            score_column=score_column,
+            desc=desc,
         )
 
     assert data is not None
