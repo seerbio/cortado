@@ -83,82 +83,74 @@ def score_proteins(
 
     assert peps.protein_column is not None, "Did not get a protein_column!"
 
-    # Get the score column's name
+    # Generate aggregations, and collect the resulting column names
+    aggs = []
+    scores = []
+
+    # PG is target if _any_ PSM is
+    aggs.append(
+        _fns.max(peps.targets).alias("target"),
+    )
+
+    # Get the column names
     score_name = peps.data.select(score_column).columns[0]
+    assert score_name is not None
+
+    qvalue_column = getattr(dset, "qvalue_column", None)
+    errprob_column = getattr(dset, "errprob_column", None)
+
+    # Include score column max/min if it wouldn't be otherwise
+    if score_name not in {qvalue_column, errprob_column}:
+        agg_score_name = f"{'min' if desc else 'max'}_{score_name}"
+
+        aggs.append(
+            (_fns.min if desc else _fns.max)(score_column).alias(
+                agg_score_name
+            )
+        )
+        scores.append(agg_score_name)
+
+    # Include min qvalue if available
+    if qvalue_column is not None:
+        aggs.append(
+            _fns.min(qvalue_column).alias("min_qvalue"),
+        )
+        scores.append("min_qvalue")
+
+    # Include min errprob and NSP if available
+    if errprob_column is not None:
+        aggs += [
+            _fns.min(errprob_column).alias("min_errprob"),
+            _fns.sum(1.0 - _fns.col(errprob_column)).alias("nsp"),
+        ]
+        scores += [
+            "min_errprob",
+            "nsp",
+        ]
+
+    aggs.append(_fns.count_distinct(peps.peptide_column).alias("num_peptides"))
+    scores.append("num_peptides")
+
+    # Include precursor count if we haven't rolled up to a higher level already
+    if (
+        charge_column := dset.charge_column
+    ) is not None and rollup_level == "precursor":
+        aggs.append(
+            _fns.count_distinct(
+                _fns.concat(
+                    peps.peptides, _fns.lit("+"), _fns.col(charge_column)
+                )
+            ).alias("num_precursors")
+        )
+        scores.append("num_precursors")
 
     # Reduce to protein level
-    prots = peps.data.groupBy(peps.proteins).agg(
-        _fns.max(peps.targets).alias("target"),  # PG is target if _any_ PSM is
-        # Include score column max/min if it wouldn't be otherwise
-        *(
-            (_fns.min if desc else _fns.max)(c).alias(c)
-            for c in [score_name]
-            if c
-            not in [
-                n
-                for a in ["qvalue_column", "errprob_column"]
-                if (n := getattr(dset, a, None)) is not None
-            ]
-        ),
-        # Include min qvalue/errprob if available
-        *(
-            _fns.min(c).alias(n)
-            for a, n in [
-                ("qvalue_column", "q-value"),
-                ("errprob_column", "errprob"),
-            ]
-            if (c := getattr(dset, a, None)) is not None
-        ),
-        # Include NSP if available
-        *(
-            _fns.sum(1 - _fns.col(c)).alias("nsp")
-            for a in ["errprob_column"]
-            if (c := getattr(dset, a, None)) is not None
-        ),
-        _fns.count_distinct(peps.peptide_column).alias("num_peptides"),
-        # Include precursor count if we haven't rolled up to a higher level already
-        *(
-            _fns.count_distinct(
-                _fns.concat(peps.peptides, _fns.lit("+"), c)
-            ).alias("num_precursors")
-            for a in ["charge_column"]
-            if (c := getattr(peps, a, None)) is not None
-            and rollup_level == "precursor"
-        ),
-    )
+    prots = peps.data.groupBy(peps.proteins).agg(*aggs)
 
     return _ProteinDataset(
         data=prots,
         protein_column=peps.protein_column,
         protein_delim=peps.protein_delim,
         target_column="target",
-        score_columns=[
-            *(
-                c
-                for c in [score_name]
-                if c
-                not in [
-                    n
-                    for a in ["qvalue_column", "errprob_column"]
-                    if (n := getattr(dset, a, None)) is not None
-                ]
-            ),
-            *(
-                n
-                for n in ["q-value"]
-                if getattr(dset, "qvalue_column", None) is not None
-            ),
-            *(
-                n
-                for n in ["errprob", "nsp"]
-                if getattr(dset, "errprob_column", None) is not None
-            ),
-            "num_peptides",
-            *(
-                n
-                for n in ["num_precursors"]
-                if getattr(dset, "charge_column", None) is not None
-                and rollup_level == "precursor"
-            ),
-        ],
+        score_columns=scores,
     )
