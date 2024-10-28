@@ -29,7 +29,7 @@ _logger = _logging.getLogger(__name__)
 
 def score_proteins(
     dset: _PsmDataset,
-    rollup_level: _Literal["peptide", "precursor"],
+    rollup_level: _Literal["peptide", "precursor"],  # noqa: F821
     score_column: _Union[str, _Column] = None,
     desc: bool = None,
 ) -> _ProteinDataset:

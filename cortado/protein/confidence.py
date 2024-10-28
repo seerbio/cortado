@@ -30,7 +30,7 @@ def assign_protein_confidence(
     dset: _ProteinDataset,
     score_column: _Union[str, _Column],
     desc: bool = False,
-    method: _Literal["tdc", "mixmax"] = "tdc",
+    method: _Literal["tdc", "mixmax"] = "tdc",  # noqa: F821
 ) -> _ProteinConfidenceDataset:
     """
     Assigns confidence scores to a protein dataset.

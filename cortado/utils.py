@@ -285,7 +285,7 @@ def fdr_to_qvalue_unsorted(
 
 def reduce_to_level(
     dset: _PsmDataset,
-    level: _Literal["peptide-only", "precursor-only"],
+    level: _Literal["peptide-only", "precursor-only"],  # noqa: F821
     score_column: _Union[str, _PsCol],
     desc: bool = False,
 ) -> _PsmDataset:
