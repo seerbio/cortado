@@ -97,6 +97,8 @@ def assign_protein_confidence(
 
     data["q-value"] = qvalues
 
+    score_col_name = dset.data.select(score_column).columns[0]
+
     return ProteinConfidenceDataset(
         dset.data.join(
             dset.data.sparkSession.createDataFrame(
@@ -109,8 +111,8 @@ def assign_protein_confidence(
         target_column=dset.target_column,
         score_columns=[
             "q-value",
-            score_column.name,
-            *(c for c in dset.score_columns if c != score_column.name),
+            score_col_name,
+            *(c for c in dset.score_columns if c != score_col_name),
         ],
         protein_delim=dset.protein_delim,
         qvalue_column="q-value",
