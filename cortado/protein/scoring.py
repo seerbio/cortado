@@ -33,6 +33,7 @@ def score_proteins(
     rollup_level: _Literal["peptide", "precursor"],  # noqa: F821
     score_column: _Union[str, _Column] = None,
     desc: bool = None,
+    filter_column: _Union[str, _Column] = None,
     assign_confidence: bool = True,
     confidence_kwargs: dict = None,
 ) -> _ProteinDataset:
@@ -54,6 +55,8 @@ def score_proteins(
         Required if `dset` is not a `ProteinConfidenceDataset`.
     desc: bool
         True if lower values in `score_column` are better. Required if `score_column` is specified, otherwise ignored.
+    filter_column: str|pyspark.sql.Column
+        If specified, use only rows of `dset` for which the specified column's vaflue is `True`.
     assign_confidence: bool
         If False, do not assign confidence estimates to protein groups. When True the returned dataset will be a
         `ProteinConfidenceDataset`. You can specify a `score_column` in `confidence_kwargs` to choose the protein
@@ -79,6 +82,11 @@ def score_proteins(
 
     if not isinstance(score_column, _Column):
         score_column = _fns.col(score_column)
+
+    if filter_column is not None:
+        dset = dset.with_data(
+            dset.data.filter(filter_column),
+        )
 
     peps = _reduce_to_level(
         dset,
