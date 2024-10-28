@@ -81,6 +81,20 @@ def test_confidence(protein_dataset_info, score_col_type, method):
     assert conf is not None
     assert isinstance(conf, ProteinConfidenceDataset)
 
+    for c in conf.columns:
+        assert (
+            c in conf.data.columns
+        ), f"Column {c} was missing from DataFrame!"
+
+    for c in conf.score_columns:
+        assert c in conf.columns
+
+    assert_valid_confidence(conf)
+
+    # TODO: other assertions
+
+
+def assert_valid_confidence(conf):
     pi0 = conf.pi0
     if pi0 is not None and not np.isnan(pi0):
         _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
@@ -117,5 +131,3 @@ def test_confidence(protein_dataset_info, score_col_type, method):
         if pi0 == 1.0:
             # if pi0 is 1, all q-values should be 1
             assert n_one == n_rows
-
-    # TODO: other assertions

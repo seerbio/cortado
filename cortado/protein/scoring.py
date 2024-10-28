@@ -23,6 +23,7 @@ from wheely.mammoth.proteins import (
 )
 
 from ..utils import reduce_to_level as _reduce_to_level
+from . import assign_protein_confidence as _assign_confidence
 
 _logger = _logging.getLogger(__name__)
 
@@ -32,6 +33,8 @@ def score_proteins(
     rollup_level: _Literal["peptide", "precursor"],  # noqa: F821
     score_column: _Union[str, _Column] = None,
     desc: bool = None,
+    assign_confidence: bool = True,
+    confidence_kwargs: dict = None,
 ) -> _ProteinDataset:
     """
     Assign scores to proteins using the provided dataset of PSMs.
@@ -51,10 +54,17 @@ def score_proteins(
         Required if `dset` is not a `ProteinConfidenceDataset`.
     desc: bool
         True if lower values in `score_column` are better. Required if `score_column` is specified, otherwise ignored.
+    assign_confidence: bool
+        If False, do not assign confidence estimates to protein groups. When True the returned dataset will be a
+        `ProteinConfidenceDataset`. You can specify a `score_column` in `confidence_kwargs` to choose the protein
+        ranking method, or a suitable default will be employed.
+    confidence_kwargs: dict
+        Keyword arguments to pass to `assign_protein_confidence`.
 
     Returns
     -------
     out: _ProteinDataset
+        TODO: document returned scores
     """
     if dset.protein_column is None:
         raise ValueError("`protein_column` must be specified.")
@@ -100,6 +110,7 @@ def score_proteins(
     errprob_column = getattr(dset, "errprob_column", None)
 
     # Include score column max/min if it wouldn't be otherwise
+    agg_score_name = None
     if score_name not in {qvalue_column, errprob_column}:
         agg_score_name = f"{'min' if desc else 'max'}_{score_name}"
 
@@ -147,10 +158,54 @@ def score_proteins(
     # Reduce to protein level
     prots = peps.data.groupBy(peps.proteins).agg(*aggs)
 
-    return _ProteinDataset(
+    result = _ProteinDataset(
         data=prots,
         protein_column=peps.protein_column,
         protein_delim=peps.protein_delim,
         target_column="target",
         score_columns=scores,
     )
+
+    if not assign_confidence:
+        assert (
+            not confidence_kwargs
+        ), "confidence_kwargs was provided but assign_confidence was False!"
+    else:
+        if confidence_kwargs is None:
+            confidence_kwargs = dict()
+
+        if "score_column" not in confidence_kwargs:
+            conf_score = None
+            conf_desc = None
+            for s, d in [
+                ("nsp", False),
+                ("min_qvalue", True),
+                (agg_score_name, desc),
+                ("num_peptides", False),
+            ]:
+                if s in result.score_columns:
+                    conf_score, conf_desc = s, d
+                    _logger.info(
+                        "Will assign protein confidence using score: %s (%s)",
+                        conf_score,
+                        "descending" if conf_desc else "ascending",
+                    )
+                    break
+
+            if conf_score is None:
+                raise ValueError(
+                    "No protein score for confidence assignment! Please specify score_column and desc"
+                )
+
+            confidence_kwargs = dict(
+                **confidence_kwargs,
+                score_column=conf_score,
+                desc=conf_desc,
+            )
+
+        result = _assign_confidence(
+            result,
+            **confidence_kwargs,
+        )
+
+    return result

@@ -4,8 +4,11 @@ from pyspark.sql import functions as fns
 import pytest
 
 from wheely.mammoth import ConfidenceDataset
+from wheely.mammoth.proteins import ProteinConfidenceDataset
 
 from cortado.protein import score_proteins
+
+from .test_confidence import assert_valid_confidence
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +20,27 @@ def rollup_level(request):
 
 def test_protein_score(dataset_info, rollup_level):
     _do_test(dataset_info, rollup_level)
+
+
+@pytest.mark.parametrize(
+    "conf",
+    [
+        dict(assign_confidence=False),
+        dict(assign_confidence=False, confidence_kwargs=dict()),
+        dict(assign_confidence=True),
+        dict(assign_confidence=True, confidence_kwargs=dict()),
+        dict(
+            assign_confidence=True,
+            confidence_kwargs=dict(score_column="num_peptides"),
+        ),
+    ],
+)
+def test_protein_score_confidence(dataset_info, rollup_level, conf):
+    dset, kws = dataset_info
+
+    kws = dict(kws, **conf)
+
+    _do_test((dset, kws), rollup_level)
 
 
 def test_protein_score_default(dataset_info, rollup_level):
@@ -95,4 +119,9 @@ def _do_test(dataset_info, rollup_level):
             c in res.score_columns for c in cs
         ), f"Missing score columns: {cs - set(res.score_columns)}"
 
-    # TODO: assertions
+    if kws.get("assign_confidence", False):
+        assert isinstance(res, ProteinConfidenceDataset)
+
+        assert_valid_confidence(res)
+
+    # TODO: additional assertions
