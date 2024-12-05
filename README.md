@@ -1,4 +1,4 @@
-<img alt="cortado logo" src="./static/cortado_logo.png" height="128" align="left" style="margin: 8px">
+<img alt="cortado logo" src="./docs/_static/cortado_logo.png" height="128" align="left" style="margin: 8px">
 
 **cortado** is a Python package that implements various methods to estimate
 false discovery rates (FDR) in extreme-scale mass spectrometry proteomics
