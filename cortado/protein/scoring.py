@@ -55,7 +55,7 @@ def score_proteins(
         Allowed values: ``{"peptide", "precursor"}``
     score_column : str | pyspark.sql.Column
         The column used to sort PSMs.
-        Required if ``dset`` is not a ``ProteinConfidenceDataset``.
+        Required if ``dset`` is not a ``ConfidenceDataset``.
 
         Default: ``dset.qvalue_column``
     desc : bool
@@ -75,7 +75,25 @@ def score_proteins(
     Returns
     -------
     out : ProteinDataset
-        TODO: document returned scores
+        The returned dataset will give a list of computed score columns in its ``score_columns`` attribute.
+
+        If ``assign_confidence`` is true, the returned dataset will be a ``ProteinConfidenceDataset``;
+        see :py:func:`assign_protein_confidence`.
+
+        The following scores will be included when appropriate:
+
+        * ``[min|max]_{score_column}`` -- The maximum (when ``desc=False``) or minimum (when ``desc=True``)
+          value of ``score_column`` within the protein group.
+          Not included if ``score_column`` is equal to the dataset's ``qvalue_column`` or ``errprob_column``.
+        * ``min_qvalue`` -- The minimum PSM *q*-value within the protein group.
+          Not included if the dataset is not a ``ConfidenceDataset``.
+        * ``min_errprob`` -- The minimum PSM PEP within the protein group.
+          Included only if the dataset is a ``ConfidenceDataset`` for which ``errprob_column is not None``.
+        * ``nsp`` -- The sum of ``1 - PEP`` over ``rollup_level``. Included only if the dataset is a
+          ``ConfidenceDataset`` for which ``errprob_column is not None``.
+        * ``num_peptides`` -- The number of peptides assigned to the protein group.
+        * ``num_precursors`` -- The number of precursors assigned to the protein group. Included only if the
+          dataset's ``charge_column`` is not ``None``.
     """
     if dset.protein_column is None:
         raise ValueError("`protein_column` must be specified.")
