@@ -8,7 +8,24 @@ def backend_none(
     **kwargs,
 ) -> _ConfidenceDataset:
     """
-    Skip re-estimation of FDR. Will raise `TypeError` if `dataset` is not a `PsmDataset`.
+    Skip re-estimation of FDR
+
+    To use this backend, use::
+
+        backend = "none"
+
+    This backend is useful when confidence estimates are computed prior
+    to running Cortado and you wish to preserve them.
+
+    Returns
+    -------
+    dataset : ConfidenceDataset
+        The input dataset, unmodified
+
+    Raises
+    ------
+    ``TypeError``
+        if ``dataset`` is not a :py:class:`~wheely.mammoth.ConfidenceDataset`
     """
     if not isinstance(dataset, _ConfidenceDataset):
         raise TypeError(

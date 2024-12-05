@@ -1,22 +1,19 @@
-<img alt="cortado logo" src="./static/cortado_logo.png" height="128" align="left" style="margin: 8px">
+<img alt="cortado logo" src="./docs/_static/cortado_logo.png" height="128" align="left" style="margin: 8px">
 
 **cortado** is a Python package that implements various methods to estimate
 false discovery rates (FDR) in extreme-scale mass spectrometry proteomics
 experiments. cortado is focused on gathering and reducing datasets to enable
-applying efficient implementations to estimate FDR, such as those found in
-[crema](https://github.com). An additional focus is supporting peptide-centric
-searching through the "mixture-maximum" (MixMax) approach, which also supports
-spectrum-centric searches.
+applying efficient implementations to estimate FDR. An additional focus is
+supporting peptide-centric searching through the "mixture-maximum" (MixMax)
+approach, which also supports spectrum-centric searches.
 
-cortado is designed to be easy-to-use and flexible. Currently the following modes
+Cortado is designed to be easy-to-use and flexible. Currently the following modes
 are supported:
 - Global PSM FDR
-- Global peptide FDR
+- Global peptide or precursor FDR
 - MixMax _q_-value estimation
-
-Backend calculations are provided by `crema`, which limits PSM-level FDR to
-roughly 1 million PSMs (depending the Spark driver node's resources), but other
-backend implementations are in progress.
+- Protein scoring by rolling up PSM scores
+- Protein _q_-value estimation
 
 ## Installation  
 

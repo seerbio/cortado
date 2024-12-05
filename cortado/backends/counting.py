@@ -19,26 +19,36 @@ def run_counting(
     decoy_ratio: float = 1.0,
 ) -> _ConfidenceDataset:
     """
-    Compute "counting" FDR, which is the proportion of decoys found among the list, multiplied by `decoy_ratio`.
-    This method is discouraged, as it relies on correctly setting the `decoy_ratio` parameter to match the search
-    space.
+    Compute "counting" FDR, which is the proportion of decoys found among the list, multiplied by `decoy_ratio`
+
+    To use this backend for FDR estimation, use::
+
+        backend = "counting"
+
+    Use of this method is discouraged, as it relies on correctly setting the `decoy_ratio` parameter to match the
+    search space.
 
     Parameters
     ----------
-    dset
-        A wheely-mammoth dataset
-    score_column
+    dset : PsmDataset
+        A ``wheely-mammoth`` dataset
+    score_column : str
         The column by which matches should be sorted
-    desc
-        True if lower scores are better.
-    decoy_ratio
+    desc : bool
+        ``True`` if lower scores are better.
+
+        Default: ``False``
+    decoy_ratio : float
         Ratio of decoys to targets in the process that generated the dataset. For example, if two decoys were
-        generated for each target, this factor should be set to 2.0.
+        generated for each target, this factor should be set to ``2.0``.
+
+        Default: ``1.0``
 
 
     Returns
     -------
-    ConfidenceDataset
+    out : ConfidenceDataset
+        A dataset with a `qvalue_column`
     """
     _score_col = (
         score_column

@@ -2,29 +2,30 @@
 `confidence` contains the entry point for assigning confidence to dataset:
 
 Example usage:
-```pycon
->>> from cortado import assign_confidence
->>> from wheely.mammoth.parsers import read_encyclopedia_features
->>> ds = read_encyclopedia_features("data/*.features.txt")
->>> conf = assign_confidence(ds, "primary", desc=False)
->>> print(f"pi0={100*conf.pi0:.2f}%")
-pi0=36.74%
->>> conf.data.toPandas()[["primary", "sequence", "q-value"]]
-       primary                                           sequence   q-value
-0    43.783160                             -.LSLEGDHSTPPSAYGSVK.-  0.000000
-1    41.212322                           -.NGPLEVAGAAVSAGHGLPAK.-  0.000000
-2    36.081665                               -.IMDPNIVGSEHYDVAR.-  0.000000
-3    34.730186                  -.TTHYTPLAC[+57.0214635]GSNPLKR.-  0.000000
-4    34.666630                             -.SGPKPFSAPKPQTSPSPK.-  0.000000
-..         ...                                                ...       ...
-827   8.150498                                     -.FGVEQDRMDK.-  0.414025
-828   8.065474                                     -.QYYYSADGSR.-  0.416572
-829   8.028464                                     -.APHDFQFVQK.-  0.416572
-830   7.946067                                     -.KLYEDAQMAR.-  0.417337
-831   7.632076  -.LTC[+57.0214635]PC[+57.0214635]C[+57.0214635...  0.420368
 
-[832 rows x 3 columns]
-```
+.. code:: pycon
+
+    >>> from cortado import assign_confidence
+    >>> from wheely.mammoth.parsers import read_encyclopedia_features
+    >>> ds = read_encyclopedia_features("data/*.features.txt")
+    >>> conf = assign_confidence(ds, "primary", desc=False)
+    >>> print(f"pi0={100*conf.pi0:.2f}%")
+    pi0=36.74%
+    >>> conf.data.toPandas()[["primary", "sequence", "q-value"]]
+           primary                                           sequence   q-value
+    0    43.783160                             -.LSLEGDHSTPPSAYGSVK.-  0.000000
+    1    41.212322                           -.NGPLEVAGAAVSAGHGLPAK.-  0.000000
+    2    36.081665                               -.IMDPNIVGSEHYDVAR.-  0.000000
+    3    34.730186                  -.TTHYTPLAC[+57.0214635]GSNPLKR.-  0.000000
+    4    34.666630                             -.SGPKPFSAPKPQTSPSPK.-  0.000000
+    ..         ...                                                ...       ...
+    827   8.150498                                     -.FGVEQDRMDK.-  0.414025
+    828   8.065474                                     -.QYYYSADGSR.-  0.416572
+    829   8.028464                                     -.APHDFQFVQK.-  0.416572
+    830   7.946067                                     -.KLYEDAQMAR.-  0.417337
+    831   7.632076  -.LTC[+57.0214635]PC[+57.0214635]C[+57.0214635...  0.420368
+
+    [832 rows x 3 columns]
 """
 
 import logging
@@ -40,6 +41,8 @@ from .utils import reduce_to_level as _reduce_to_level
 
 LOGGER = logging.getLogger(__name__)
 
+__all__ = ["assign_confidence"]
+
 
 def assign_confidence(
     psms,
@@ -49,7 +52,8 @@ def assign_confidence(
     backend="crema",
     **backend_kwargs,
 ) -> _Union[_ConfidenceDataset, _Iterable[_ConfidenceDataset]]:
-    """Assign confidence estimates to one or more collections of peptide-spectrum matches.
+    """
+    Assign confidence estimates to one or more collections of peptide-spectrum matches
 
     Parameters
     ----------
@@ -58,19 +62,24 @@ def assign_confidence(
     score_column : str
         The score by which to rank the PSMs for confidence estimation.
     desc: bool
-        False if higher scores are better, True if lower scores are better.
+        ``False`` if higher scores are better, ``True`` if lower scores are better.
     pep_fdr_type : str, optional
         The method to use when calculating peptide level confidence estimates. One of:
-        {"psm-only", "precursor-only", "peptide-only", "psm-and-peptide", "psm-and-precursor"}
+        ``{"psm-only", "precursor-only", "peptide-only", "psm-and-peptide", "psm-and-precursor"}``
     backend : str, optional
-        The underlying implementation, either a function taking `(psm_dataset, score_column, desc)`
-        parameters, or a named implementation (see `cortado.backends.registry`). All extra keyword
-        arguments to this method will be passed to the backend function. A list of built-in backends
-        can be found in :py:class:`cortado.backends.registry`.
+        The underlying implementation, either a function taking ``(psm_dataset, score_column, desc)``
+        parameters, or a named implementation or plugin.
+
+        A list of built-in backends can be found in :py:mod:`cortado.backends`.
+    kwargs :
+        Any extra keyword arguments to this `assign_confidence` will be passed to the ``backend`` function.
 
     Returns
     -------
-    :py:class:`wheely.mammoth.ConfidenceDataset`
+    out : ConfidenceDataset
+        A dataset with confidence estimates as computed by the given ``backend``.
+
+        When multiple datasets are provided `out` will be a list of `ConfidenceDataset`.
     """
     psms = listify(psms)
     confs = []

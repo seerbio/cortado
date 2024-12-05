@@ -1,5 +1,5 @@
 """
-`cortado.backends.registry`: allows registering pluggable backends
+allows registering pluggable backends
 """
 
 import logging as _logging
@@ -25,6 +25,24 @@ _plugins = None
 
 
 def register_backend(name, backend, clobber=False):
+    """
+    Register a callable with the given name
+
+    A backend can be easily implemented by defining a function with the signature::
+
+        def my_backend(
+            dset: _PsmDataset,
+            score_column: _Union[str, _Column],
+            desc: bool = False,
+            **kwargs,
+        ):
+           ...
+
+    This workflow can then be registered::
+
+        cortado.backends.register_backend(my_backend)
+
+    """
     assert callable(backend)
 
     if name in _backends:
@@ -57,7 +75,15 @@ def _get_plugins():
 
 
 def get_backend(name):
-    """Fetch a backend with the given name."""
+    """
+    Fetch a backend with the given name.
+
+    Backends are available from:
+
+        * built-in backends
+        * backends registered by calling :py:func:`register_backend`
+        * installed plugins returned by ``importlib.metadata.entry_points(group="cortado.plugins")``
+    """
     global _backends, _plugins
     try:
         return _backends[name]
