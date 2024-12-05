@@ -1,0 +1,46 @@
+Cortado documentation
+=====================
+
+.. image:: _static/cortado_logo.png
+   :height: 128px
+   :alt: The logo of cortado, showing a stylized coffee cup
+
+**Cortado** is a Python package that implements various methods to estimate
+false discovery rates (FDR) in extreme-scale mass spectrometry proteomics
+experiments. cortado is focused on gathering and reducing datasets to enable
+applying efficient implementations to estimate FDR. An additional focus is
+supporting peptide-centric searching through the "mixture-maximum" (MixMax)
+approach, which also supports spectrum-centric searches.
+
+Cortado is designed to be easy-to-use and flexible. Currently the following modes
+are supported:
+
+* Global PSM FDR
+* Global peptide or precursor FDR
+* MixMax *q*-value estimation
+* Protein scoring by rolling up PSM scores
+* Protein *q*-value estimation
+
+Getting Started
+---------------
+
+For help installing and running Cortado, see the :doc:`quickstart`.
+
+Cortado Backends
+----------------
+
+Cortado supports consists of various modules that provide a variety of algorithmic
+and computational behaviors. In addition to built-in backend, it's possible
+to develop new workflows as plugins (for more, see :py:mod:`cortado.backends.registry`).
+
+To learn more about the available workflows and how to configure them,
+see :doc:`backends`.
+
+Contents
+========
+
+.. toctree::
+    :maxdepth: 4
+
+    quickstart
+    backends
