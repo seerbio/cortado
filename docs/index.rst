@@ -22,7 +22,7 @@ are supported:
     * Counting / "TDC" *q*-value estimation (via :py:func:`counting <cortado.backends.counting.run_counting>`)
 * :py:func:`~cortado.protein.score_proteins`:
     * Protein scoring by rolling up PSM scores
-    * Protein *q*-value estimation (via :py:func:`~cortado.protein.score_proteins`)
+    * Protein *q*-value estimation (via :py:func:`~cortado.protein.assign_protein_confidence`)
 
 Getting Started
 ---------------
