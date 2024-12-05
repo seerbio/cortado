@@ -23,7 +23,7 @@ from wheely.mammoth.proteins import (
 )
 
 from ..utils import reduce_to_level as _reduce_to_level
-from . import assign_protein_confidence as _assign_confidence
+from .confidence import assign_protein_confidence as _assign_confidence
 
 _logger = _logging.getLogger(__name__)
 
