@@ -25,6 +25,8 @@ from wheely.mammoth import PsmDataset as _PsmDataset
 
 _logger = _logging.getLogger(__name__)
 
+__all__ = ["sample", "estimate_pi0", "reduce_to_level"]
+
 
 def sample(
     dataset: _PsmDataset,
@@ -67,18 +69,23 @@ def estimate_pi0(
     seed=None,
 ):
     """
-    Estimate the value of pi0 for the provided dataset, using the given score and direction.
+    Estimate the value of ``pi0`` for the provided dataset, using the given score and direction.
 
     Parameters
     ----------
-    dataset: PsmDataset
-        The dataset over which to estimate _q_-values
-    score_column: str or pyspark.sql.Column
-        The column to use for ranking PSMs and estimating _q_-values
+    dataset : PsmDataset
+        The dataset over which to estimate *q*-values
+    score_column : str | pyspark.sql.Column
+        The column to use for ranking PSMs and estimating *q*-values
     desc: boolean, optional
-        True if lower score values should be considered better. Default: False
-    subset_size:
+        True if lower score values should be considered better.
+
+        Default: ``False``
+    subset_size : int, optional
         The (approximate) number of PSMs to sample for pi0 estimation
+    seed: int, optional
+        A seed to use when sampling the dataset. Note that in some cases
+        Spark sampling is not deterministic, even with the same seed.
     """
 
     subset = sample(dataset, subset_size, seed=seed)
@@ -295,16 +302,18 @@ def reduce_to_level(
     Parameters
     ----------
     dset : PsmDataset
+        Dataset
     level : str
         One of "peptide-only" or "precursor-only"
-    score_column : str|pyspark.sql.Column
+    score_column : str | pyspark.sql.Column
+        The name of the column giving scores
     desc : bool
         True if lower scores are better
-
 
     Returns
     -------
     out : PsmDataset
+        A dataset with one row per peptide or precursor
     """
 
     # Compute best scoring PSM for each peptide

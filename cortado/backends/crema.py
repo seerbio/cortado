@@ -1,5 +1,5 @@
 """
-`cortado.backends.crema`: estimate FDR by collecting results on a single node and running `crema`
+Estimate FDR by collecting results on a single node and running `crema <https://github.com/Noble-Lab/crema>`_.
 """
 
 import logging as _logging
@@ -14,27 +14,29 @@ from wheely.mammoth import PsmDataset as _PsmDataset
 _logger = _logging.getLogger(__name__)
 
 
-def run_crema(dataset: _PsmDataset, score_column: str, desc=False, **kwargs):
+def run_crema(
+    dataset: _PsmDataset, score_column: str, desc=False, **kwargs
+) -> _ConfidenceDataset:
     """
-    Estimate FDR by collecting results on a single node and running `crema`.
+    Estimate FDR by collecting results on a single node and running ``crema``
+
+    For more information see `crema <https://github.com/Noble-Lab/crema>`_.
 
     Parameters
     ----------
-    dataset: PsmDataset
+    dataset : PsmDataset
         The set of PSMs whose confidence will be estimated.
-    score_column: str
+    score_column : str
         The column that will be used to order PSMs.
-    desc: bool, optional
+    desc : bool, optional
         True if lower scores indicate higher-quality PSMs.
-    method: {"mixmax"}, optional
-        The Crema implementation used to estimate FDR. Currently only `mixmax` is supported.
+    method : One of ``{"mixmax"}``, optional
+        The Crema implementation used to estimate FDR. Currently only ``mixmax`` is supported.
 
     Returns
     -------
-    pi0: float
-        The estimated proportion of incorrect targets in the dataset.
-    data: pyspark.sql.DataFrame
-        A containing input PSM information and a `q-value` column.
+    out : wheely.mammoth.ConfidenceDataset
+        A dataset with ``qvalue_column`` and ``pi0`` estimates
     """
     method = kwargs.pop("method", "mixmax")
 

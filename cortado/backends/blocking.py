@@ -81,7 +81,7 @@ def run_blocking_mixmax(
 
     Returns
     -------
-    out : :py:class:`wheely.mammoth.ConfidenceDataset`
+    out : wheely.mammoth.ConfidenceDataset
         The returned dataset will be a :py:class:`~wheely.mammoth.ConfidenceDataset` including a ``qvalue_column``,
         ``errprob_column``, and ``pi0`` estimate.
     """

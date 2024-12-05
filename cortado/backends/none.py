@@ -8,7 +8,17 @@ def backend_none(
     **kwargs,
 ) -> _ConfidenceDataset:
     """
-    Skip re-estimation of FDR. Will raise `TypeError` if `dataset` is not a `PsmDataset`.
+    Skip re-estimation of FDR
+
+    Returns
+    -------
+    dataset : ConfidenceDataset
+        The input dataset, unmodified
+
+    Raises
+    ------
+    ``TypeError``
+        if ``dataset`` is not a :py:class:`~wheely.mammoth.ConfidenceDataset`
     """
     if not isinstance(dataset, _ConfidenceDataset):
         raise TypeError(
