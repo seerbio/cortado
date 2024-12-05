@@ -4,7 +4,7 @@ Quickstart guide
 Installation
 ------------
 
-cortado requires Python 3.8+ and can be installed with pip:
+Cortado requires Python 3.8+ and can be installed with pip:
 
 .. code:: shell
 
@@ -13,17 +13,16 @@ cortado requires Python 3.8+ and can be installed with pip:
 Basic Usage
 -----------
 
-Using ``cortado`` requires that you collect a dataset of PSMs, which can
-easily be accomplished with the ```wheely-mammoth``
-library <https://github.com/seerbio/wheely-mammoth>`__, which is
-installed when you install ``cortado-ms``:
+Using Cortado requires that you collect a dataset of PSMs, which can easily be
+accomplished with `wheely-mammoth <https://github.com/seerbio/wheely-mammoth>`_,
+which is installed when you install ``cortado-ms``:
 
 .. code:: pycon
 
    >>> from wheely.mammoth.parsers import read_encyclopedia_features
    >>> ds = read_encyclopedia_features("data/*.features.txt")
 
-You can then compute *q*-values using the ``assign_confidence``
+You can then compute *q*-values using the :py:func:`~cortado.assign_confidence`
 function:
 
 .. code:: pycon

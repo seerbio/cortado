@@ -29,12 +29,11 @@ For help installing and running Cortado, see the :doc:`quickstart`.
 Cortado Backends
 ----------------
 
-Cortado supports consists of various modules that provide a variety of algorithmic
-and computational behaviors. In addition to built-in backend, it's possible
+Cortado supports consists of various backend modules that provide a variety of algorithmic
+and computational behaviors. In addition to built-in backends, it's possible
 to develop new workflows as plugins (for more, see :py:mod:`cortado.backends.registry`).
 
-To learn more about the available workflows and how to configure them,
-see :doc:`backends`.
+To learn more about the backends and how to configure them, see :doc:`backends`.
 
 Contents
 ========

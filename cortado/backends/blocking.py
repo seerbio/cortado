@@ -1,7 +1,6 @@
 """
-`cortado.backends.mixmax`: Native PySpark implementation of MixMax, built for extreme
-scale. This implementation will be slower than `crema` for small datasets, but should
-be capable of scaling to large datasets, including PSM-level FDR at scale.
+Native PySpark implementation of MixMax, built for extreme scale. This implementation will be slower than `crema`
+for small datasets, but should be capable of scaling to large datasets, including PSM-level FDR at scale.
 """
 
 import logging as _logging
@@ -34,6 +33,8 @@ _logger = _logging.getLogger(__name__)
 
 _mixmax = "mixmax"
 
+__all__ = ["run_blocking_mixmax", "estimate_pep"]
+
 
 def run_blocking_mixmax(
     dataset: _PsmDataset,
@@ -43,24 +44,46 @@ def run_blocking_mixmax(
     **kwargs,
 ) -> _ConfidenceDataset:
     """
-    Estimate FDR using Spark to down-sample, then invoke an efficient driver-local implementation.
+    Estimate FDR using Spark to down-sample, then invoke an efficient driver-local implementation of MixMax.
+
+    Due to the nature of this implementation, it will not return the precise *q*-value that would be estimated
+    from the algorithm using full-precision scores. Instead, the reduction tracks the loss of precision and
+    computes exact bounds for the range of possible estimates; the upper bound is returned (in the ``q-value``
+    column) to guarantee that this procedure correctly controls FDR at any desired level.
+
+    Lower bounds for *q*-value estimates are also returned (in the ``q-value_lwr`` column), to permit inspection
+    and evaluation of the loss of precision. Precision will generally be improved by increasing the ``num_blocks``
+    parameter, and vice-versa.
+
+    In addition to *q*-values, posterior error probabilities (PEP) are estimated from down-sampled statistics
+    by :py:func:`estimate_pep`.
 
     Parameters
     ----------
-    dataset: PsmDataset
-        The dataset over which to estimate _q_-values
-    score_column: str or pyspark.sql.Column
-        The column to use for ranking PSMs and estimating _q_-values
-    desc: boolean, optional
-        True if lower score values should be considered better. Default: False
-    pi0_kwargs: optional
-        Keyword args to pass to `cortado.utils.estimate_pi0`
+    dataset : PsmDataset
+        The dataset over which to estimate *q*-values
+    score_column : str | pyspark.sql.Column
+        The column to use for ranking PSMs and estimating *q*-values
+    desc : boolean, optional
+        True if lower score values should be considered better. Default: ``False``
+    pi0_kwargs : optional
+
+        The MixMax procedure requires estimating the proportion of target sequences searched that are not found,
+        also known as π₀ or `pi0`. This estimate is made from a sample of the full dataset; for more information
+        see :py:func:`cortado.utils.estimate_pi0`.
 
         Notable keys:
-        - `subset_size` the (approximate) number of PSMs to sample for pi0 estimation
-    num_blocks:
-        The number of blocks into which PSMs will be sampled prior to estimating _q_-values.
+
+        * ``subset_size`` the (approximate) number of PSMs to sample for pi0 estimation
+    num_blocks : int, optional
+        The number of blocks into which PSMs will be sampled prior to estimating *q*-values.
         Default: 100,000
+
+    Returns
+    -------
+    out : :py:class:`wheely.mammoth.ConfidenceDataset`
+        The returned dataset will be a :py:class:`~wheely.mammoth.ConfidenceDataset` including a ``qvalue_column``,
+        ``errprob_column``, and ``pi0`` estimate.
     """
     # If not specified this will "just work", but we pop it just in case
     method = kwargs.pop("method", _mixmax)
@@ -315,11 +338,11 @@ def apply_spark_blocking(
     ----------
     df
         The :py:class:`pyspark.sql.DataFrame` which will be reduced
-    num_blocks
+    num_blocks : int
         The (approximate) number of blocks that will be created
-    score_column_name
+    score_column_name : str
         The column with score values
-    target_column_name
+    target_column_name : str
         The column with the boolean target/decoy flag (True == target)
 
     Returns
@@ -399,9 +422,14 @@ def estimate_pep(tgts, decs, frac=None):
 
     Parameters
     ----------
-    tgts (numpy.array): the target counts for each block, ordered from best to worst score
-    decs (numpy.array): the decoy counts for each block, ordered from best to worst score
-    frac (float, default: 0.05): the proportion of blocks to use as the smoothing filter's size
+    tgts : numpy.array
+        the target counts for each block, ordered from best to worst score
+    decs : numpy.array
+        the decoy counts for each block, ordered from best to worst score
+    frac : float
+        the proportion of blocks to use as the smoothing filter's size
+
+        Default: ``0.05``
 
     Returns
     -------
