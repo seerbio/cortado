@@ -38,35 +38,43 @@ def score_proteins(
     confidence_kwargs: dict = None,
 ) -> _ProteinDataset:
     """
-    Assign scores to proteins using the provided dataset of PSMs.
+    Assign scores to proteins using the provided dataset of PSMs
 
     Parameters
     ----------
     dset : PsmDataset
-        A PSM dataset. IMPORTANT: the contents of the dataset's `protein_column` determines the
-        semantics of this function! In typical usage, protein inference/grouping should be applied,
-        and each peptide assigned to one (or more) protein groups; the `protein_column` should contain
-        unique identifiers for each group.
-    rollup_level:
+        A PSM dataset.
+
+        IMPORTANT: the contents of the dataset's ``protein_column`` determines the semantics of this function!
+        In typical usage, protein inference/grouping should be applied, and each peptide assigned to one (or more)
+        protein groups; the ``protein_column`` should contain unique identifiers for each group.
+    rollup_level : str
         Before aggregating protein scores, take the best-scoring PSM for each
-        peptide or precursor, as specified. This primarily affects the `nsp` score.
-    score_column: str|pyspark.sql.Column
-        The column used to sort PSMs. Default: `dset.qvalue_column`
-        Required if `dset` is not a `ProteinConfidenceDataset`.
-    desc: bool
-        True if lower values in `score_column` are better. Required if `score_column` is specified, otherwise ignored.
-    filter_column: str|pyspark.sql.Column
-        If specified, use only rows of `dset` for which the specified column's vaflue is `True`.
-    assign_confidence: bool
-        If False, do not assign confidence estimates to protein groups. When True the returned dataset will be a
-        `ProteinConfidenceDataset`. You can specify a `score_column` in `confidence_kwargs` to choose the protein
+        peptide or precursor, as specified. This primarily affects the ``nsp`` score.
+
+        Allowed values: ``{"peptide", "precursor"}``
+    score_column : str | pyspark.sql.Column
+        The column used to sort PSMs.
+        Required if ``dset`` is not a ``ProteinConfidenceDataset``.
+
+        Default: ``dset.qvalue_column``
+    desc : bool
+        True if lower values in ``score_column`` are better.
+        Required if ``score_column`` is specified, otherwise ignored.
+    filter_column : str | pyspark.sql.Column
+        If specified, use only rows of ``dset`` for which the specified column's value is ``True``.
+    assign_confidence : bool
+        If ``False``, do not assign confidence estimates to protein groups.
+
+        When ``True`` the returned dataset will be a ``ProteinConfidenceDataset``.
+        You can specify a ``score_column`` in ``confidence_kwargs`` to choose the protein
         ranking method, or a suitable default will be employed.
-    confidence_kwargs: dict
-        Keyword arguments to pass to `assign_protein_confidence`.
+    confidence_kwargs : dict
+        Keyword arguments to pass to :py:func:`assign_protein_confidence`.
 
     Returns
     -------
-    out: _ProteinDataset
+    out : ProteinDataset
         TODO: document returned scores
     """
     if dset.protein_column is None:

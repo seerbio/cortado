@@ -10,6 +10,13 @@ def backend_none(
     """
     Skip re-estimation of FDR
 
+    To use this backend, use::
+
+        backend = "none"
+
+    This backend is useful when confidence estimates are computed prior
+    to running Cortado and you wish to preserve them.
+
     Returns
     -------
     dataset : ConfidenceDataset

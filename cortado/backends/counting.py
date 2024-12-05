@@ -19,7 +19,11 @@ def run_counting(
     decoy_ratio: float = 1.0,
 ) -> _ConfidenceDataset:
     """
-    Compute "counting" FDR, which is the proportion of decoys found among the list, multiplied by `decoy_ratio`.
+    Compute "counting" FDR, which is the proportion of decoys found among the list, multiplied by `decoy_ratio`
+
+    To use this backend for FDR estimation, use::
+
+        backend = "counting"
 
     Use of this method is discouraged, as it relies on correctly setting the `decoy_ratio` parameter to match the
     search space.

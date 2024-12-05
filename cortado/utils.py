@@ -82,7 +82,7 @@ def estimate_pi0(
 
         Default: ``False``
     subset_size : int, optional
-        The (approximate) number of PSMs to sample for pi0 estimation
+        The (approximate) number of PSMs to sample for ``pi0`` estimation
     seed: int, optional
         A seed to use when sampling the dataset. Note that in some cases
         Spark sampling is not deterministic, even with the same seed.
@@ -304,7 +304,7 @@ def reduce_to_level(
     dset : PsmDataset
         Dataset
     level : str
-        One of "peptide-only" or "precursor-only"
+        One of ``{"peptide-only", "precursor-only"}``
     score_column : str | pyspark.sql.Column
         The name of the column giving scores
     desc : bool

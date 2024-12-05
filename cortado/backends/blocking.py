@@ -46,6 +46,10 @@ def run_blocking_mixmax(
     """
     Estimate FDR using Spark to down-sample, then invoke an efficient driver-local implementation of MixMax.
 
+    To use this backend for FDR estimation, use::
+
+        backend = "blocking_mixmax"
+
     Due to the nature of this implementation, it will not return the precise *q*-value that would be estimated
     from the algorithm using full-precision scores. Instead, the reduction tracks the loss of precision and
     computes exact bounds for the range of possible estimates; the upper bound is returned (in the ``q-value``
@@ -67,14 +71,13 @@ def run_blocking_mixmax(
     desc : boolean, optional
         True if lower score values should be considered better. Default: ``False``
     pi0_kwargs : optional
-
         The MixMax procedure requires estimating the proportion of target sequences searched that are not found,
         also known as π₀ or `pi0`. This estimate is made from a sample of the full dataset; for more information
         see :py:func:`cortado.utils.estimate_pi0`.
 
         Notable keys:
 
-        * ``subset_size`` the (approximate) number of PSMs to sample for pi0 estimation
+        * ``subset_size`` the (approximate) number of PSMs to sample for ``pi0`` estimation
     num_blocks : int, optional
         The number of blocks into which PSMs will be sampled prior to estimating *q*-values.
         Default: 100,000

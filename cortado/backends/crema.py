@@ -20,6 +20,10 @@ def run_crema(
     """
     Estimate FDR by collecting results on a single node and running ``crema``
 
+    To use this backend for FDR estimation, use::
+
+        backend = "crema"
+
     For more information see `crema <https://github.com/Noble-Lab/crema>`_.
 
     Parameters

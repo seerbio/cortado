@@ -33,22 +33,30 @@ def assign_protein_confidence(
     method: _Literal["tdc", "mixmax"] = "tdc",  # noqa: F821
 ) -> _ProteinConfidenceDataset:
     """
-    Assigns confidence scores to a protein dataset.
-    Uses `crema` as an optimized local _q_-value estimation implementation, under the assumption that the
+    Assigns confidence scores to a protein dataset
+
+    Uses ``crema`` as an optimized local *q*-value estimation implementation, under the assumption that the
     protein list will be short (at most tens or hundreds of thousands of rows).
 
     Parameters
     ----------
-    dset: ProteinDataset
-    score_column: str|pyspark.sql.Column
-    desc: bool (optional)
+    dset : ProteinDataset
+        Dataset to assign confidence scores to.
+    score_column : str | pyspark.sql.Column
+        The column containing protein scores.
+    desc : bool (optional)
         If lower scores are better
-    method: str (optional)
-        The approach to use for estimating _q_-values. One of "tdc" or "mixmax". Default: "tdc"
-        Note: this method does NOT perform any competition between targets and decoys when "tdc" is used.
+    method : str (optional)
+        The approach to use for estimating *q*-values. One of ``{"tdc", "mixmax"}``.
+
+        Default: ``"tdc"``
+
+        Note: this method does NOT perform any competition between targets and decoys when ``method="tdc"`` is used.
+
     Returns
     -------
-    ProteinConfidenceDataset
+    out : ProteinConfidenceDataset
+        A dataset with confidence estimates
     """
 
     if not isinstance(score_column, _Column):

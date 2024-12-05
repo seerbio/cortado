@@ -15,11 +15,14 @@ approach, which also supports spectrum-centric searches.
 Cortado is designed to be easy-to-use and flexible. Currently the following modes
 are supported:
 
-* Global PSM FDR
-* Global peptide or precursor FDR
-* MixMax *q*-value estimation
-* Protein scoring by rolling up PSM scores
-* Protein *q*-value estimation
+* :py:func:`~cortado.assign_confidence`:
+    * Global PSM FDR
+    * Global peptide or precursor FDR
+    * MixMax *q*-value estimation (via :py:func:`blocking_mixmax <cortado.backends.blocking.run_blocking_mixmax>` or :py:func:`crema <cortado.backends.crema.run_crema>`)
+    * Counting / "TDC" *q*-value estimation (via :py:func:`counting <cortado.backends.counting.run_counting>`)
+* :py:func:`~cortado.protein.score_proteins`:
+    * Protein scoring by rolling up PSM scores
+    * Protein *q*-value estimation (via :py:func:`~cortado.protein.score_proteins`)
 
 Getting Started
 ---------------
