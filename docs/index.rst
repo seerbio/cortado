@@ -18,11 +18,11 @@ are supported:
 * :py:func:`~cortado.assign_confidence`:
     * Global PSM FDR
     * Global peptide or precursor FDR
-    * MixMax *q*-value estimation (via :py:func:`blocking_mixmax <cortado.backends.blocking.run_blocking_mixmax>` or :py:func:`crema <cortado.backends.crema.run_crema>`)
-    * Counting / "TDC" *q*-value estimation (via :py:func:`counting <cortado.backends.counting.run_counting>`)
+    * MixMax *q*-value estimation (via :py:func:`~cortado.backends.blocking_mixmax` or :py:func:`~cortado.backends.crema`)
+    * Counting / "TDC" *q*-value estimation (via :py:func:`~cortado.backends.counting`)
 * :py:func:`~cortado.protein.score_proteins`:
     * Protein scoring by rolling up PSM scores
-    * Protein *q*-value estimation (via :py:func:`~cortado.protein.score_proteins`)
+    * Protein *q*-value estimation (via :py:func:`~cortado.protein.assign_protein_confidence`)
 
 Getting Started
 ---------------
