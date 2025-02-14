@@ -8,6 +8,7 @@ from typing import (
     Any as _Any,
     Dict as _Dict,
     Iterable as _Iterable,
+    Optional as _Optional,
     Union as _Union,
 )
 
@@ -33,7 +34,11 @@ _logger = _logging.getLogger(__name__)
 
 _mixmax = "mixmax"
 
-__all__ = ["run_blocking_mixmax", "estimate_pep"]
+__all__ = [
+    "run_blocking_mixmax",
+    "compute_mixmax_spark_blocking_local",
+    "estimate_pep",
+]
 
 
 def run_blocking_mixmax(
@@ -60,7 +65,7 @@ def run_blocking_mixmax(
     parameter, and vice-versa.
 
     In addition to *q*-values, posterior error probabilities (PEP) are estimated from down-sampled statistics
-    by :py:func:`estimate_pep`.
+    by :py:func:`~cortado.backends.blocking.estimate_pep`.
 
     Parameters
     ----------
@@ -81,6 +86,8 @@ def run_blocking_mixmax(
     num_blocks : int, optional
         The number of blocks into which PSMs will be sampled prior to estimating *q*-values.
         Default: 100,000
+    kwargs :
+        Additional keyword arguments are passed to :py:func:`~cortado.backends.blocking.compute_mixmax_spark_blocking_local`
 
     Returns
     -------
@@ -100,6 +107,9 @@ def run_blocking_mixmax(
 
     if pi0 == 1.0:
         # Singular case: all targets are false, all q-values are 1.0
+
+        _logger.warning("Got pi0 == 1.0! All q-values will be 1.0!")
+
         qval_df = dataset.data.withColumns(
             {
                 "q-value": _fns.lit(1.0),
@@ -138,14 +148,36 @@ def compute_mixmax_spark_blocking_local(
     num_blocks: int = 100000,
     errprob_filt_frac: float = None,
     errprob_decoy_ratio: float = None,
+    errprob_kwargs: _Optional[_Dict[str, _Any]] = None,
 ):
     """
-    Run MixMax to estimate _q_-values for the provided dataset, using the given score and
+    Run MixMax to estimate *q*-values for the provided dataset, using the given score and
     direction.
 
-    Returns the dataset's underlying :py:class:`pyspark.sql.DataFrame` with an additional
-    column `fdr` containing the raw ("instantaneous") FDR for each row; this must be converted
-    to a _q_-value by the convex hull method; see `cortado.utils.fdr_to_qvalue`.
+    Parameters
+    ----------
+    dataset : PsmDataset
+        The dataset over which to estimate *q*-values
+    score_column : str | pyspark.sql.Column
+        The column to use for ranking PSMs and estimating *q*-values
+    desc : boolean
+        True if lower score values should be considered better
+    pi0 : float
+        The estimated proportion of target sequences searched that are not found
+    num_blocks : int, optional
+        The number of blocks into which PSMs will be sampled prior to estimating *q*-values.
+    errprob_filt_frac : float, optional
+        Deprecated alias for ``errprob_kwargs.filter_fraction``
+    errprob_decoy_ratio : float, optional
+        Deprecated alias for ``errprob_kwargs.decoy_ratio``
+    errprob_kwargs : dict, optional
+        Additional keyword arguments to pass to :py:func:`~cortado.backends.blocking.estimate_pep`
+
+    Returns
+    -------
+    data : pyspark.sql.DataFrame
+        The dataset's underlying :py:class:`pyspark.sql.DataFrame` with additional
+        columns for ``q-value``, ``q-value_lwr``, and ``errprob``.
     """
 
     assert 0 <= pi0 < 1, f"pi_0 out of range: {pi0}"
@@ -298,13 +330,34 @@ def compute_mixmax_spark_blocking_local(
         for c in ["__max_score", "__num_targets", "__num_decoys"]
     ]
 
+    # Compute MixMax results for blocks -- multiple columns returned as ([names], [values])
     cols, arrs = calculate_mixmax_qval_blocked(scores, tgts, decs)
+
+    # Compute PEPs for blocks
+    _errprob_kwargs = dict(errprob_kwargs or dict())
+    if errprob_filt_frac is not None:
+        _logger.warning(
+            "errprob_filter_frac is deprecated; use errprob_kwargs.filter_fraction"
+        )
+
+        if "filter_fraction" not in _errprob_kwargs:
+            _errprob_kwargs["filter_fraction"] = errprob_filt_frac
+    if errprob_decoy_ratio is not None:
+        _logger.warning(
+            "errprob_decoy_ratio is deprecated; use errprob_kwargs.decoy_ratio"
+        )
+
+        if "decoy_ratio" not in _errprob_kwargs:
+            _errprob_kwargs["decoy_ratio"] = errprob_decoy_ratio
+    block_errprobs = estimate_pep(
+        tgts,
+        decs,
+        **_errprob_kwargs,
+    )
 
     pd_blocks = pd_blocks.assign(
         **dict(zip(cols, arrs)),
-        errprob=estimate_pep(
-            tgts, decs, frac=errprob_filt_frac, decoy_ratio=errprob_decoy_ratio
-        ),
+        errprob=block_errprobs,
     )
 
     block_fdr_data = dataset.data.sparkSession.createDataFrame(
@@ -420,7 +473,7 @@ def apply_spark_blocking(
     return blocks, data
 
 
-def estimate_pep(tgts, decs, frac=None, decoy_ratio=None):
+def estimate_pep(tgts, decs, filter_fraction=None, decoy_ratio=None):
     """
     Estimate posterior error probabilities (PEP) from target/decoy counts within blocks.
     First, the proportion of decoys within each block is computed, then a filter is applied
@@ -432,7 +485,7 @@ def estimate_pep(tgts, decs, frac=None, decoy_ratio=None):
         the target counts for each block, ordered from best to worst score
     decs : numpy.array
         the decoy counts for each block, ordered from best to worst score
-    frac : float
+    filter_fraction : float
         the proportion of blocks to use as the smoothing filter's size
 
         Default: ``0.05``
@@ -445,8 +498,8 @@ def estimate_pep(tgts, decs, frac=None, decoy_ratio=None):
     -------
     A Numpy array containing the estimated posterior error probabilities for each block
     """
-    if frac is None or frac <= 0:
-        frac = 0.05
+    if filter_fraction is None or filter_fraction <= 0:
+        filter_fraction = 0.05
 
     peps_est = decs / (tgts + decs)
 
@@ -463,10 +516,15 @@ def estimate_pep(tgts, decs, frac=None, decoy_ratio=None):
 
     peps_est = peps_est / decoy_ratio
 
+    filter_size = max(2, min(len(tgts), int(len(tgts) * filter_fraction)))
+    _logger.debug(
+        "Using filter size %d for fraction %f", filter_size, filter_fraction
+    )
+
     peps = np.maximum.accumulate(
         _uniform_filter1d(
             peps_est,
-            size=max(2, min(len(tgts), int(len(tgts) * frac))),
+            size=filter_size,
             mode="nearest",
         )
     )

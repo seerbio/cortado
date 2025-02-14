@@ -130,9 +130,11 @@ def estimate_pi0(
         cur_score = score
     pval_list = _np.array(pval_list) / n_decoys
 
-    _logger.debug("pval_list=%s", pval_list)
+    pi0 = _estimate_pi0(pval_list, seed=seed)
 
-    return _estimate_pi0(pval_list, seed=seed)
+    _logger.info("Estimated pi0=%f", pi0)
+
+    return pi0
 
 
 @_njit
@@ -195,7 +197,12 @@ def _estimate_pi0(pval_list, seed=None):
     # Which index did the iterator go?
     minIdx = _np.argmin(mse_list)
 
-    # LOGGER.debug(f"Estimated pi0=%f at lambda=%f (MSE=%f)", pi0s_list[minIdx], lambda_list[minIdx], mse_list[minIdx])
+    _logger.debug(
+        f"Estimated pi0=%f at lambda=%f (MSE=%f)",
+        pi0s_list[minIdx],
+        lambda_list[minIdx],
+        mse_list[minIdx],
+    )
 
     pi0 = max(min(pi0s_list[minIdx], 1.0), 0.0)
     return pi0
