@@ -197,12 +197,12 @@ def _estimate_pi0(pval_list, seed=None):
     # Which index did the iterator go?
     minIdx = _np.argmin(mse_list)
 
-    _logger.debug(
-        f"Estimated pi0=%f at lambda=%f (MSE=%f)",
-        pi0s_list[minIdx],
-        lambda_list[minIdx],
-        mse_list[minIdx],
-    )
+    # _logger.debug(
+    #     f"Estimated pi0=%f at lambda=%f (MSE=%f)",
+    #     pi0s_list[minIdx],
+    #     lambda_list[minIdx],
+    #     mse_list[minIdx],
+    # )
 
     pi0 = max(min(pi0s_list[minIdx], 1.0), 0.0)
     return pi0
