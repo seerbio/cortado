@@ -137,6 +137,7 @@ def compute_mixmax_spark_blocking_local(
     pi0: float,
     num_blocks: int = 100000,
     errprob_filt_frac: float = None,
+    errprob_decoy_ratio: float = None,
 ):
     """
     Run MixMax to estimate _q_-values for the provided dataset, using the given score and
@@ -301,7 +302,9 @@ def compute_mixmax_spark_blocking_local(
 
     pd_blocks = pd_blocks.assign(
         **dict(zip(cols, arrs)),
-        errprob=estimate_pep(tgts, decs, frac=errprob_filt_frac),
+        errprob=estimate_pep(
+            tgts, decs, frac=errprob_filt_frac, decoy_ratio=errprob_decoy_ratio
+        ),
     )
 
     block_fdr_data = dataset.data.sparkSession.createDataFrame(
@@ -417,7 +420,7 @@ def apply_spark_blocking(
     return blocks, data
 
 
-def estimate_pep(tgts, decs, frac=None):
+def estimate_pep(tgts, decs, frac=None, decoy_ratio=None):
     """
     Estimate posterior error probabilities (PEP) from target/decoy counts within blocks.
     First, the proportion of decoys within each block is computed, then a filter is applied
@@ -433,6 +436,10 @@ def estimate_pep(tgts, decs, frac=None):
         the proportion of blocks to use as the smoothing filter's size
 
         Default: ``0.05``
+    decoy_ratio : float (optional)
+        The original ratio of targets to decoys, used as a scaling factor
+        for the estimated PEP. When unset or ``None``, uses the total
+        counts from ``tgts`` and ``decs`` to estimate the ratio.
 
     Returns
     -------
@@ -441,7 +448,20 @@ def estimate_pep(tgts, decs, frac=None):
     if frac is None or frac <= 0:
         frac = 0.05
 
-    peps_est = decs / (tgts + decs) * tgts.sum() / decs.sum()
+    peps_est = decs / (tgts + decs)
+
+    if decoy_ratio is None:
+        decoy_ratio = decs.sum() / tgts.sum()
+        _logger.info(
+            "Estimating PEP using automatic decoy weighting by ratio %.02f",
+            decoy_ratio,
+        )
+    else:
+        _logger.debug(
+            "Will weight PEPs by user-specified ratio %.02f", decoy_ratio
+        )
+
+    peps_est = peps_est / decoy_ratio
 
     peps = np.maximum.accumulate(
         _uniform_filter1d(
