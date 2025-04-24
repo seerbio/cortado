@@ -149,6 +149,7 @@ def compute_mixmax_spark_blocking_local(
     errprob_filt_frac: float = None,
     errprob_decoy_ratio: float = None,
     errprob_kwargs: _Optional[_Dict[str, _Any]] = None,
+    block_relative_error: float = None,
 ):
     """
     Run MixMax to estimate *q*-values for the provided dataset, using the given score and
@@ -172,6 +173,8 @@ def compute_mixmax_spark_blocking_local(
         Deprecated alias for ``errprob_kwargs.decoy_ratio``
     errprob_kwargs : dict, optional
         Additional keyword arguments to pass to :py:func:`~cortado.backends.blocking.estimate_pep`
+    block_relative_error : float, optional
+        Relative error enforced by PySpark's `QuantileDiscretizer` in picking block boundaries.
 
     Returns
     -------
@@ -197,7 +200,11 @@ def compute_mixmax_spark_blocking_local(
     # Step 0: Fit a quantizer to give us defined blocks
 
     spark_blocks, data = apply_spark_blocking(
-        dataset.data, num_blocks, score_column_name, dataset.target_column
+        dataset.data,
+        num_blocks,
+        score_column_name,
+        dataset.target_column,
+        block_relative_error=block_relative_error,
     )
 
     # ... and collect all the blocks locally onto the driver
@@ -386,7 +393,11 @@ def compute_mixmax_spark_blocking_local(
 
 
 def apply_spark_blocking(
-    df, num_blocks, score_column_name, target_column_name
+    df,
+    num_blocks,
+    score_column_name,
+    target_column_name,
+    block_relative_error=None,
 ):
     """
     Down-sample the given :py:class:`pyspark.sql.DataFrame` to "blocks" with
@@ -403,6 +414,9 @@ def apply_spark_blocking(
         The column with score values
     target_column_name : str
         The column with the boolean target/decoy flag (True == target)
+    block_relative_error : float, optional
+        The relative error to enforce when picking block boundaries.
+        This is passed to PySpark's ``QuantileDiscretizer`` when not ``None``.
 
     Returns
     -------
@@ -413,11 +427,16 @@ def apply_spark_blocking(
     """
     assert num_blocks and num_blocks > 1, f"Invalid {num_blocks=}"
 
-    disc = _QuantileDiscretizer(
+    _disc = _QuantileDiscretizer(
         numBuckets=num_blocks,
         inputCol=score_column_name,
         outputCol=f"__block",
-    ).fit(df)
+    )
+
+    if block_relative_error is not None:
+        _disc.setRelativeError(block_relative_error)
+
+    disc = _disc.fit(df)
 
     # this should be efficiently parallelized
     data = disc.transform(df)
