@@ -333,6 +333,7 @@ def join_confidence_levels(
         qvalue_column="combined-qvalue",
         # These semantics will be merged with those from psm_conf
         semantics={
+            psm_conf.qvalue_column: None,  # hacky way to override semantic for renamed column
             "psm-qvalue": _PSM_QVALUE,
             f"{levels[1]}-qvalue": (
                 _PRECURSOR_QVALUE
