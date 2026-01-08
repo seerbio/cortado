@@ -304,6 +304,53 @@ def join_confidence_levels(
             pyspark.sql.functions.col(l) == pyspark.sql.functions.col(f"__{r}")
         )
 
+    psm_qvalue_semantic = psm_conf.semantics.get(
+        psm_conf.qvalue_column, _PSM_QVALUE
+    )
+    if psm_qvalue_semantic != _PSM_QVALUE:
+        LOGGER.warning(
+            "Did not get expected PSM-level _q_-value semantic; got %s",
+            psm_qvalue_semantic,
+        )
+
+    pep_qvalue_semantic = pep_conf.semantics.get(pep_conf.qvalue_column, None)
+    if pep_qvalue_semantic != (
+        {
+            "precursor": _PRECURSOR_QVALUE,
+            "peptide": _PEPTIDE_QVALUE,
+        }[levels[1]]
+    ):
+        LOGGER.warning(
+            "Did not get expected %s-level _q_-value semantic; got %s",
+            levels[1],
+            pep_qvalue_semantic,
+        )
+
+    if psm_conf.errprob_column:
+        psm_errprob_semantic = psm_conf.semantics.get(
+            psm_conf.errprob_column, _PSM_ERRPROB
+        )
+        if psm_errprob_semantic != _PSM_ERRPROB:
+            LOGGER.warning(
+                "Did not get expected PSM-level errprob semantic; got %s",
+                psm_errprob_semantic,
+            )
+
+    if pep_conf.errprob_column:
+        pep_errprob_semantic = pep_conf.semantics.get(
+            pep_conf.errprob_column,
+            {
+                "precursor": _PRECURSOR_ERRPROB,
+                "peptide": _PEPTIDE_ERRPROB,
+            },
+        )
+        if pep_errprob_semantic != _PEPTIDE_ERRPROB:
+            LOGGER.warning(
+                "Did not get expected %s-level errprob semantic; got %s",
+                levels[1],
+                pep_errprob_semantic,
+            )
+
     result = psm_conf.with_data(
         psm_conf.data.withColumnRenamed(psm_conf.qvalue_column, "psm-qvalue")
         .join(
@@ -334,12 +381,8 @@ def join_confidence_levels(
         # These semantics will be merged with those from psm_conf
         semantics={
             psm_conf.qvalue_column: None,  # hacky way to override semantic for renamed column
-            "psm-qvalue": _PSM_QVALUE,
-            f"{levels[1]}-qvalue": (
-                _PRECURSOR_QVALUE
-                if levels[1] == "precursor"
-                else _PEPTIDE_QVALUE
-            ),
+            "psm-qvalue": psm_qvalue_semantic,
+            f"{levels[1]}-qvalue": pep_qvalue_semantic,
             "combined-qvalue": (
                 _PSM_PRECURSOR_QVALUE
                 if levels[1] == "precursor"
@@ -348,7 +391,7 @@ def join_confidence_levels(
             **{
                 k: v
                 for k, v in [
-                    (psm_conf.errprob_column, _PSM_ERRPROB),
+                    (psm_conf.errprob_column, psm_errprob_semantic),
                 ]
                 if k
             },
@@ -357,11 +400,7 @@ def join_confidence_levels(
                 for k, v in [
                     (
                         f"{levels[1]}-errprob",
-                        (
-                            _PRECURSOR_ERRPROB
-                            if levels[1] == "precursor"
-                            else _PEPTIDE_ERRPROB
-                        ),
+                        pep_errprob_semantic,
                     )
                 ]
                 if pep_conf.errprob_column is not None
