@@ -160,12 +160,15 @@ def _assign_confidence(
 
     return result.with_data(
         result.data,
-        semantics={
-            result.qvalue_column: {
-                "psm-only": _PSM_QVALUE,
-                "precursor-only": _PRECURSOR_QVALUE,
-                "peptide-only": _PEPTIDE_QVALUE,
-            }[pep_fdr_type],
+        semantics=dict(
+            dset.semantics or {},
+            **{
+                result.qvalue_column: {
+                    "psm-only": _PSM_QVALUE,
+                    "precursor-only": _PRECURSOR_QVALUE,
+                    "peptide-only": _PEPTIDE_QVALUE,
+                }[pep_fdr_type],
+            },
             **{
                 k: v
                 for k, v in [
@@ -180,7 +183,7 @@ def _assign_confidence(
                 ]
                 if k
             },
-        },
+        ),
     )
 
 
