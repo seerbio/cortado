@@ -84,7 +84,7 @@ def get_backend(name):
         * backends registered by calling :py:func:`register_backend`
         * installed plugins returned by ``importlib.metadata.entry_points(group="cortado.plugins")``
     """
-    global _backends, _plugins
+    global _plugins
     try:
         return _backends[name]
     except KeyError as e:
