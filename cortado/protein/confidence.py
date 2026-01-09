@@ -22,6 +22,9 @@ from wheely.mammoth.proteins import (
     ProteinConfidenceDataset as _ProteinConfidenceDataset,
     ProteinConfidenceDataset,
 )
+from wheely.mammoth.semantics import (
+    PROTEIN_GROUP_QVALUE as _PROTEIN_GROUP_QVALUE,
+)
 
 _logger = _logging.getLogger(__name__)
 
@@ -126,4 +129,7 @@ def assign_protein_confidence(
         qvalue_column="q-value",
         errprob_column=None,
         pi0=pi0,
+        semantics={
+            "q-value": _PROTEIN_GROUP_QVALUE,
+        },
     )
