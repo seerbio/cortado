@@ -329,6 +329,7 @@ def join_confidence_levels(
             pep_qvalue_semantic,
         )
 
+    psm_errprob_semantic = None
     if psm_conf.errprob_column:
         psm_errprob_semantic = psm_conf.semantics.get(
             psm_conf.errprob_column, _PSM_ERRPROB
@@ -339,6 +340,7 @@ def join_confidence_levels(
                 psm_errprob_semantic,
             )
 
+    pep_errprob_semantic = None
     if pep_conf.errprob_column:
         pep_errprob_semantic = pep_conf.semantics.get(
             pep_conf.errprob_column,
@@ -406,7 +408,7 @@ def join_confidence_levels(
                         pep_errprob_semantic,
                     )
                 ]
-                if pep_conf.errprob_column is not None
+                if k
             },
         },
     )
