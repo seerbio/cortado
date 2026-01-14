@@ -342,18 +342,20 @@ def join_confidence_levels(
 
     pep_errprob_semantic = None
     if pep_conf.errprob_column:
+        expected_pep_errprob_semantic = {
+            "precursor": _PRECURSOR_ERRPROB,
+            "peptide": _PEPTIDE_ERRPROB,
+        }[levels[1]]
         pep_errprob_semantic = pep_conf.semantics.get(
             pep_conf.errprob_column,
-            {
-                "precursor": _PRECURSOR_ERRPROB,
-                "peptide": _PEPTIDE_ERRPROB,
-            },
+            expected_pep_errprob_semantic,
         )
-        if pep_errprob_semantic != _PEPTIDE_ERRPROB:
+        if pep_errprob_semantic != expected_pep_errprob_semantic:
             LOGGER.warning(
-                "Did not get expected %s-level errprob semantic; got %s",
+                "Unexpected %s-level errprob semantic; got '%s' (expected '%s')",
                 levels[1],
                 pep_errprob_semantic,
+                expected_pep_errprob_semantic,
             )
 
     result = psm_conf.with_data(
