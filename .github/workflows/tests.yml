@@ -38,3 +38,9 @@ jobs:
     - name: Test with pytest
       run: |
         pytest
+      if: runner.os != 'macOS'
+    - name: Test with pytest (macOS)
+      run: |
+        export JAVA_HOME="${JAVA_HOME_17_arm64}"
+        pytest
+      if: runner.os == 'macOS'
