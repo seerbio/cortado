@@ -12,7 +12,6 @@ from cortado.backends.blocking import (
     compute_mixmax_spark_blocking_local,
 )
 
-
 _ns = [2, 8, 128, 2048]
 
 
