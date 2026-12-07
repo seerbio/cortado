@@ -467,7 +467,9 @@ def apply_spark_blocking(
     block_schema = "__block int, __min_score float, __max_score float, __num_targets int, __num_decoys int"
 
     downsampled = data.select(
-        "__block", score_column_name, target_column_name
+        "__block",
+        _fns.col("`" + score_column_name.replace("`", "``") + "`"),
+        _fns.col("`" + target_column_name.replace("`", "``") + "`"),
     ).mapInPandas(_reduce_part, block_schema)
 
     assert "__block" in downsampled.columns, str(downsampled.columns)
