@@ -56,22 +56,23 @@ def run_counting(
         else _fns.col(score_column)
     )
 
+    window = _Window.orderBy(
+        (
+            _score_col.asc_nulls_last()
+            if desc
+            else _score_col.desc_nulls_last()
+        ),
+        dset.targets.asc(),  # conservatively handle ties by making decoys "better"
+    )
+
     qval_df = (
-        dset.data.sort(
-            (
-                _score_col.asc_nulls_last()
-                if desc
-                else _score_col.desc_nulls_last()
-            ),
-            dset.targets.asc(),  # conservatively handle ties by making decoys "better"
-        )
-        .select(
+        dset.data.select(
             "*",
             _fns.sum(dset.targets.cast("integer"))
-            .over(_Window.rowsBetween(_Window.unboundedPreceding, 0))
+            .over(window.rowsBetween(_Window.unboundedPreceding, 0))
             .alias("__cum_tgts"),
             _fns.sum((~dset.targets).cast("integer"))
-            .over(_Window.rowsBetween(_Window.unboundedPreceding, 0))
+            .over(window.rowsBetween(_Window.unboundedPreceding, 0))
             .alias("__cum_decs"),
         )
         .withColumn(
@@ -80,7 +81,7 @@ def run_counting(
                 _fns.col("__cum_decs")
                 / _fns.col("__cum_tgts")
                 / _fns.lit(decoy_ratio)
-            ).over(_Window.rowsBetween(0, _Window.unboundedFollowing)),
+            ).over(window.rowsBetween(0, _Window.unboundedFollowing)),
         )
         .drop(
             "__cum_tgts",
