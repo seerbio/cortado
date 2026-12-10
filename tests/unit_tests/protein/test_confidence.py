@@ -16,7 +16,7 @@ _logger = logging.getLogger(__name__)
 
 
 @pytest.fixture(params=["protein_dataset_info1"])
-def protein_dataset_info(request):
+def protein_dataset_info(request, spark_session):
     return request.getfixturevalue(request.param)
 
 

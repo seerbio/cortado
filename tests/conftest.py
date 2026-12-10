@@ -18,14 +18,26 @@ def quiet_py4j():
     logger.setLevel(logging.WARN)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(
+    scope="session",
+    params=[
+        pytest.param(("local[2]", True), id="local"),
+        pytest.param(("local-cluster[2,1,512]", True), id="cluster-aqe"),
+        pytest.param(("local-cluster[2,1,512]", False), id="cluster-no-aqe"),
+    ],
+)
 def spark_session(request):
     """Fixture for creating a spark context."""
 
+    master, aqe = request.param
     spark = (
-        SparkSession.builder.master("local[2]")
+        SparkSession.builder.master(master)
         # .config('spark.jars.packages', 'com.databricks:spark-avro_2.11:3.0.1')
         .appName("pytest-pyspark-local-testing")
+        .config("spark.executor.memory", "512m")
+        .config("spark.executor.cores", "1")
+        .config("spark.cores.max", "2")
+        .config("spark.sql.adaptive.enabled", str(aqe).lower())
         # .enableHiveSupport()
         .getOrCreate()
     )
@@ -50,7 +62,7 @@ def spark_session(request):
         ("desc_psms", dict(desc=True)),
     ]
 )
-def dataset_info(request):
+def dataset_info(request, spark_session):
     fixture, kwargs = request.param
     dataset = request.getfixturevalue(fixture)
 
