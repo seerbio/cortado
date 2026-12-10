@@ -113,8 +113,27 @@ def test_confidence(backend, dataset_info, pep_fdr_type):
         _logger.info("Got confidence results with pi0 = %.01f%%", 100 * pi0)
         assert pi0 >= 0 and pi0 <= 1
 
-    # data = conf.data.toPandas()
-    # qvals = data[conf.qvalue_column].values
+    if pep_fdr_type in {
+        "psm-only",
+        "precursor-only",
+        "peptide-only",
+    }:
+        score = pyspark.sql.functions.col(dataset_kws["score_column"])
+        qvals = (
+            conf.data.orderBy(
+                (
+                    score.asc_nulls_last()
+                    if dataset_kws["desc"]
+                    else score.desc_nulls_last()
+                ),
+                conf.targets.asc(),
+                conf.qvalues.asc(),
+            )
+            .select(conf.qvalues)
+            .toPandas()[conf.qvalue_column]
+            .to_numpy()
+        )
+        assert np.all(np.diff(qvals) >= 0), qvals
 
     n_psm = conf.data.count()
     n_valid = conf.data.filter(
