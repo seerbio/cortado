@@ -5,6 +5,7 @@ Estimate FDR by collecting results on a single node and running `crema <https://
 import logging as _logging
 
 import pandas as _pd
+from pyspark.sql import types as _types
 from pyspark.sql.functions import col as _col
 
 from crema.qvalues import mixmax as _mixmax
@@ -63,23 +64,8 @@ def run_crema(
         )
     tgt_column = dataset.target_column
 
-    join_columns = list(
-        set(
-            [
-                tgt_column,
-                dataset.peptide_column,
-                *dataset.spectrum_columns,
-                *(c for c in [dataset.charge_column] if c is not None),
-            ]
-        )
-    )
-
-    columns = {
-        *join_columns,
-        score_column,
-    }
     assert (
-        "__score" not in columns
+        "__score" not in data.columns
     ), 'Dataset used reserved column name "__score"!'
 
     # Frame of sorted (score, target) pairs.
@@ -88,7 +74,7 @@ def run_crema(
     # scores to be transformed; it's easiest to do that here.
     score_tgt = data.select(
         [
-            *columns,
+            "*",
             (_col(score_column) if not desc else (-_col(score_column))).alias(
                 "__score"
             ),
@@ -116,23 +102,9 @@ def run_crema(
 
     # Zip together target PSM info with q-value array. The returned q-values are
     # sorted from worst to best, so they must be reversed to match the frame.
-    # Ideally we could instead join these results to the already-distributed
-    # `score_tgt` frame, but we've already collected that entire frame into driver
-    # memory, so this is much easier.
-    result_df = score_tgt_df[tgt].reset_index()
+    result_df = score_tgt_df[tgt].reset_index(drop=True)
     result_df["q-value"] = _pd.Series(qvals[::-1])
-    result_df.drop(
-        [
-            c
-            for c in [
-                "__score",
-                score_column,
-            ]
-            if c not in join_columns
-        ],
-        axis="columns",
-        inplace=True,
-    )
+    result_df.drop("__score", axis="columns", inplace=True)
 
     assert "q-value" in result_df.columns
 
@@ -140,16 +112,16 @@ def run_crema(
         result_df.columns.duplicated()
     ), "Got duplicate columns! Columns=" + str(result_df.columns)
 
-    result_spark_df = score_tgt.sparkSession.createDataFrame(
-        result_df, verifySchema=False
+    schema = _types.StructType(
+        [field for field in data.schema if field.name != "q-value"]
+        + [_types.StructField("q-value", _types.DoubleType())]
+    )
+    result_spark_df = data.sparkSession.createDataFrame(
+        result_df[schema.fieldNames()], schema=schema, verifySchema=False
     )
 
     result = _ConfidenceDataset(
-        dataset.data.filter(dataset.targets).join(
-            result_spark_df,
-            on=join_columns,
-            how="inner",
-        ),
+        result_spark_df,
         target_column=dataset.target_column,
         score_columns=list(set([score_column, *dataset.score_columns])),
         spectrum_columns=dataset.spectrum_columns,
