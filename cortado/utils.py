@@ -90,13 +90,13 @@ def estimate_pi0(
 
     subset = sample(dataset, subset_size, seed=seed)
 
+    data = subset.data.select(score_column, subset.targets).toPandas()
+
     _logger.info(
         "Estimating pi0 from %d PSMs (subset_size=%d)",
-        subset.data.count(),
+        len(data),
         subset_size,
     )
-
-    data = subset.data.select(score_column, subset.targets).toPandas()
 
     # We must sort best-to-worst; use sample() to shuffle input first (in case we're not working
     # on a subset).
