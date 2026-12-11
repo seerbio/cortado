@@ -4,10 +4,27 @@ test_crema: specific tests for crema backend
 
 import numpy as np
 import pytest
+from pyspark.sql import functions as fns
 
 from cortado.backends.crema import run_crema
 from crema.qvalues import _fdr2qvalue
 from wheely.mammoth import PsmDataset
+
+
+def test_crema_duplicate_rows(simple_psms):
+    data = simple_psms.data
+    duplicate = (
+        data.filter(simple_psms.targets).orderBy(simple_psms.peptides).limit(1)
+    )
+    dataset = simple_psms.with_data(data.unionByName(duplicate))
+
+    result = run_crema(dataset, score_column="x").data
+    expected = dataset.data.filter(dataset.targets)
+    actual = result.select(*data.columns)
+
+    assert actual.exceptAll(expected).count() == 0
+    assert expected.exceptAll(actual).count() == 0
+    assert result.filter(fns.col("q-value").isNull()).count() == 0
 
 
 def test_crema_mixmax_reference(dataset_info):
