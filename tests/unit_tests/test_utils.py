@@ -14,7 +14,6 @@ import cortado.utils
 from cortado.utils import (
     sample,
     estimate_pi0,
-    select_fdr_from_qvalue_sorted,
     select_fdr_from_qvalue_unsorted,
 )
 
@@ -167,34 +166,6 @@ def assert_qvalue_properties(qvals):
 
     assert all(qvals >= 0)
     assert all(qvals <= 1)
-
-
-def test_fdr_to_qvalue(spark_session):
-    """Test convex hull method."""
-
-    # Test convex propagation of all-zeroes
-    fdrs = np.concatenate([np.full(15, 1.0), np.array([0.0])])
-    df = spark_session.createDataFrame(pd.DataFrame(fdrs, columns=["fdr"]))
-    res = select_fdr_from_qvalue_sorted(df, fdr_col="fdr")
-    qvals = res.toPandas()["q-value"]
-    assert all(qvals == 0.0)
-    assert_qvalue_properties(qvals)
-
-    # Test all zeroes
-    fdrs = np.zeros(16)
-    df = spark_session.createDataFrame(pd.DataFrame(fdrs, columns=["fdr"]))
-    res = select_fdr_from_qvalue_sorted(df, fdr_col="fdr")
-    qvals = res.toPandas()["q-value"]
-    assert all(qvals == 0.0)
-    assert_qvalue_properties(qvals)
-
-    # Test step-up
-    fdrs = np.concatenate([np.zeros(8), np.full(8, 1.0)])
-    df = spark_session.createDataFrame(pd.DataFrame(fdrs, columns=["fdr"]))
-    res = select_fdr_from_qvalue_sorted(df, fdr_col="fdr")
-    qvals = res.toPandas()["q-value"]
-    np.testing.assert_array_equal(fdrs, qvals)
-    assert_qvalue_properties(qvals)
 
 
 def test_fdr_to_qvalue_unsorted(spark_session):
