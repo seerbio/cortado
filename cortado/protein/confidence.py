@@ -110,10 +110,28 @@ def assign_protein_confidence(
 
     score_col_name = dset.data.select(score_column).columns[0]
 
+    from pyspark.sql.types import (
+        DoubleType as _DoubleType,
+        StringType as _StringType,
+        StructField as _StructField,
+        StructType as _StructType,
+    )
+
+    prot_schema = _StructType(
+        [
+            _StructField(dset.protein_column, _StringType(), True),
+            _StructField("q-value", _DoubleType(), True),
+        ]
+    )
+
     return ProteinConfidenceDataset(
         dset.data.join(
-            dset.data.sparkSession.createDataFrame(
-                data[[dset.protein_column, "q-value"]]
+            _fns.broadcast(
+                dset.data.sparkSession.createDataFrame(
+                    data[[dset.protein_column, "q-value"]],
+                    schema=prot_schema,
+                    verifySchema=False,
+                )
             ),
             on=dset.protein_column,
             how="inner",  # if not all rows get q-values, exclude them

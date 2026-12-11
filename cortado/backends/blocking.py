@@ -376,6 +376,7 @@ def compute_mixmax_spark_blocking_local(
                 "errprob",
             ]
         ],
+        schema="__block int, `q-value` double, `q-value_lwr` double, errprob double",
         verifySchema=False,
     )
 
