@@ -208,42 +208,6 @@ def _estimate_pi0(pval_list, seed=None):
     return pi0
 
 
-def select_fdr_from_qvalue_sorted(
-    dataframe: _PsDF, fdr_col: _Union[str, _PsCol], result_col="q-value"
-):
-    """
-    Given a :py:class:`pyspark.sql.DataFrame` and a column of estimated
-    "instant"  FDRs, return a dataframe containing a column with the
-    corresponding _q_-values, named according to `result_col`. The dataframe
-    MUST be sorted from best to worst.
-    """
-
-    if not isinstance(fdr_col, _PsCol):
-        fdr_col = _fns.col(fdr_col)
-
-    return dataframe.select(
-        "*",
-        fdr_to_qvalue_sorted(fdr_col, result_col=result_col),
-    )
-
-
-def fdr_to_qvalue_sorted(fdr_col: _PsCol, result_col="q-value") -> _PsCol:
-    """
-    Given a :py:class:`pyspark.sql.Column`, of estimated "instant" FDRs,
-    return a column with the corresponding _q_-values, named according to
-    `result_col`. The input column MUST be sorted from best to worst.
-    """
-    return (
-        _fns.min(fdr_col)
-        .over(
-            _PsWindow.rowsBetween(
-                _PsWindow.currentRow, _PsWindow.unboundedFollowing
-            )
-        )
-        .alias(result_col)
-    )
-
-
 def select_fdr_from_qvalue_unsorted(
     dataframe: _PsDF,
     fdr_col: _Union[str, _PsCol],
