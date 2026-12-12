@@ -33,6 +33,7 @@ from wheely.mammoth import (
 _logger = _logging.getLogger(__name__)
 
 _mixmax = "mixmax"
+_storey_tdc = "storey_tdc"
 
 __all__ = [
     "run_blocking_mixmax",
@@ -98,9 +99,9 @@ def run_blocking_mixmax(
     # If not specified this will "just work", but we pop it just in case
     method = kwargs.pop("method", _mixmax)
 
-    if method != _mixmax:
+    if method not in {_mixmax, _storey_tdc}:
         raise NotImplementedError(
-            f'Unsupported method: {method}. Only the "{_mixmax}" method is supported!'
+            f'Unsupported method: {method}. Supported methods: "{_mixmax}", "{_storey_tdc}".'
         )
 
     pi0 = estimate_pi0(dataset, score_column, desc, **pi0_kwargs)
@@ -119,7 +120,7 @@ def run_blocking_mixmax(
         )
     else:
         qval_df = compute_mixmax_spark_blocking_local(
-            dataset, score_column, desc, pi0, **kwargs
+            dataset, score_column, desc, pi0, method=method, **kwargs
         )
 
     assert "q-value" in qval_df.columns
@@ -150,6 +151,7 @@ def compute_mixmax_spark_blocking_local(
     errprob_decoy_ratio: float = None,
     errprob_kwargs: _Optional[_Dict[str, _Any]] = None,
     block_relative_error: float = None,
+    method: str = _mixmax,
 ):
     """
     Run MixMax to estimate *q*-values for the provided dataset, using the given score and
@@ -337,8 +339,28 @@ def compute_mixmax_spark_blocking_local(
         for c in ["__max_score", "__num_targets", "__num_decoys"]
     ]
 
-    # Compute MixMax results for blocks -- multiple columns returned as ([names], [values])
-    cols, arrs = calculate_mixmax_qval_blocked(scores, tgts, decs)
+    # Compute MixMax or Storey-TDC results for blocks -- multiple columns returned as ([names], [values])
+    if method == _storey_tdc:
+        n_w_cum = _np.cumsum(tgts)
+        n_z_cum = _np.cumsum(decs)
+        fdr_st = _np.where(
+            tgts > 0,
+            _np.minimum(1.0, pi0 * (n_z_cum + 1.0) / _np.maximum(n_w_cum, 1.0)),
+            1.0,
+        )
+        alt_n_z_cum = _np.concatenate([[0], n_z_cum[:-1]])
+        alt_fdr_st = _np.where(
+            n_w_cum > 0,
+            _np.minimum(1.0, pi0 * alt_n_z_cum / _np.maximum(n_w_cum, 1.0)),
+            1.0,
+        )
+        cols = ["q-value", "q-value_lwr"]
+        arrs = (
+            _fdr2qvalue(scores[::-1], fdr_st[::-1])[::-1],
+            _fdr2qvalue(scores[::-1], alt_fdr_st[::-1])[::-1],
+        )
+    else:
+        cols, arrs = calculate_mixmax_qval_blocked(scores, tgts, decs)
 
     # Compute PEPs for blocks
     _errprob_kwargs = dict(errprob_kwargs or dict())
