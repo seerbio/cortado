@@ -193,6 +193,7 @@ def _assign_confidence_mult_lvl(
     desc,
     pep_fdr_type,
     backend,
+    psm_method: str = None,
     **backend_kwargs,
 ) -> _ConfidenceDataset:
     """
@@ -207,13 +208,17 @@ def _assign_confidence_mult_lvl(
     assert levels[0] == "psm"
     assert levels[1] in {"precursor", "peptide"}
 
+    psm_kwargs = dict(backend_kwargs)
+    if psm_method is not None and backend == "blocking_mixmax":
+        psm_kwargs["method"] = psm_method
+
     psm_conf = _assign_confidence(
         dset,
         score_column=score_column,
         desc=desc,
         pep_fdr_type="psm-only",
         backend=backend,
-        **backend_kwargs,
+        **psm_kwargs,
     )
 
     pep_conf = _assign_confidence(
