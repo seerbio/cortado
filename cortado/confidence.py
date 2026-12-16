@@ -361,17 +361,19 @@ def join_confidence_levels(
     result = psm_conf.with_data(
         psm_conf.data.withColumnRenamed(psm_conf.qvalue_column, "psm-qvalue")
         .join(
-            pep_conf.data.select(
-                *[
-                    pyspark.sql.functions.col(c).alias(f"__{c}")
-                    for c in join_keys["right"]
-                ],
-                pep_conf.qvalues.alias(f"{levels[1]}-qvalue"),
-                *[
-                    pyspark.sql.functions.col(c).alias(f"{levels[1]}-errprob")
-                    for c in [pep_conf.errprob_column]
-                    if c is not None
-                ],
+            pyspark.sql.functions.broadcast(
+                pep_conf.data.select(
+                    *[
+                        pyspark.sql.functions.col(c).alias(f"__{c}")
+                        for c in join_keys["right"]
+                    ],
+                    pep_conf.qvalues.alias(f"{levels[1]}-qvalue"),
+                    *[
+                        pyspark.sql.functions.col(c).alias(f"{levels[1]}-errprob")
+                        for c in [pep_conf.errprob_column]
+                        if c is not None
+                    ],
+                )
             ),
             on=cond,
             how="leftouter",

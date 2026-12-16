@@ -114,10 +114,33 @@ def score_proteins(
             dset.data.filter(filter_column),
         )
 
+    score_name = dset.data.select(score_column).columns[0]
+    assert score_name is not None
+
+    qvalue_column = getattr(dset, "qvalue_column", None)
+    errprob_column = getattr(dset, "errprob_column", None)
+
+    needed_cols = list(
+        dict.fromkeys(
+            [
+                dset.protein_column,
+                dset.peptide_column,
+                *(c for c in [dset.charge_column] if c is not None),
+                dset.target_column,
+                score_name,
+                *(c for c in [qvalue_column, errprob_column] if c is not None),
+            ]
+        )
+    )
+    narrow_dset = dset.with_data(
+        dset.data.select(*needed_cols),
+        score_columns=[score_name],
+    )
+
     peps = _reduce_to_level(
-        dset,
+        narrow_dset,
         level=f"{rollup_level}-only",
-        score_column=score_column,
+        score_column=score_name,
         desc=desc,
     )
 
@@ -136,20 +159,13 @@ def score_proteins(
         _fns.max(peps.targets).alias("target"),
     )
 
-    # Get the column names
-    score_name = peps.data.select(score_column).columns[0]
-    assert score_name is not None
-
-    qvalue_column = getattr(dset, "qvalue_column", None)
-    errprob_column = getattr(dset, "errprob_column", None)
-
     # Include score column max/min if it wouldn't be otherwise
     agg_score_name = None
     if score_name not in {qvalue_column, errprob_column}:
         agg_score_name = f"{'min' if desc else 'max'}_{score_name}"
 
         aggs.append(
-            (_fns.min if desc else _fns.max)(score_column).alias(
+            (_fns.min if desc else _fns.max)(_fns.col(score_name)).alias(
                 agg_score_name
             )
         )

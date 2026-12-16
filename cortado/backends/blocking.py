@@ -214,6 +214,57 @@ def compute_mixmax_spark_blocking_local(
     pd_blocks.sort_values("__max_score", ascending=desc, inplace=True)
 
     @_njit
+    def _harmonic_sum(n: int) -> float:
+        if n <= 0:
+            return 0.0
+        # Euler-Maclaurin expansion for H_n, accurate to <1e-16 for n > 1e6
+        nf = float(n)
+        inv_n = 1.0 / nf
+        inv_n2 = inv_n * inv_n
+        return (
+            np.log(nf)
+            + 0.5772156649015328606
+            + 0.5 * inv_n
+            - inv_n2 * (1.0 / 12.0 - inv_n2 * (1.0 / 120.0))
+        )
+
+    @_njit
+    def _sigma_p_hat_range(a: int, n_z: int, n_w_le_z: float, pi0_v: float, pi1_v: float) -> float:
+        if n_z <= 0:
+            return 0.0
+        lo = a + 1
+        hi = a + n_z
+        # est(k) = (W - pi0*k)/(pi1*k) >= 1.0  <=>  k <= W
+        k_one_hi = int(np.floor(n_w_le_z))
+        if k_one_hi > hi:
+            k_one_hi = hi
+        res = 0.0
+        if k_one_hi >= lo:
+            res += float(k_one_hi - lo + 1)
+        # est(k) <= 0.0  <=>  pi0*k >= W
+        if pi0_v > 0.0:
+            k_pos_hi = int(np.floor(n_w_le_z / pi0_v))
+            if k_pos_hi > hi:
+                k_pos_hi = hi
+        else:
+            k_pos_hi = hi
+        mid_lo = k_one_hi + 1 if k_one_hi + 1 > lo else lo
+        if k_pos_hi >= mid_lo:
+            cnt = k_pos_hi - mid_lo + 1
+            if cnt <= 1000000:
+                for k in range(mid_lo, k_pos_hi + 1):
+                    est = (n_w_le_z - pi0_v * float(k)) / (pi1_v * float(k))
+                    if est > 1.0:
+                        est = 1.0
+                    elif est < 0.0:
+                        est = 0.0
+                    res += est
+            else:
+                h_diff = _harmonic_sum(k_pos_hi) - _harmonic_sum(mid_lo - 1)
+                res += (n_w_le_z * h_diff - pi0_v * float(cnt)) / pi1_v
+        return res
+
+    @_njit
     def calculate_mixmax_qval_blocked(score, tgts, decs):
         # Step 1: Compute histograms over blocks
         # assert len(score) == len(tgts) == len(decs)
@@ -260,14 +311,11 @@ def compute_mixmax_spark_blocking_local(
             # this block's targets are less than all its decoys
             n_w_le_z = n_w_lt[i] + n_w
 
-            # Count all this block's decoys one-by-one to get a better
-            # estimate of sigma_p_hat.
-            n_z_le_z = n_z_lt[i]
-            sigma_p_hat = 0.0
-            for _ in np.arange(0, n_z):
-                n_z_le_z += 1
-                est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
-                sigma_p_hat += min(1.0, max(0.0, est_pct_lt_z))
+            # Count all this block's decoys using O(1) clamped-region skip + zero-alloc loop.
+            n_z_le_z = int(n_z_lt[i])
+            sigma_p_hat = _sigma_p_hat_range(
+                n_z_le_z, int(n_z), float(n_w_le_z), pi0, pi1
+            )
 
             e1_cum += sigma_p_hat * pi1
 
@@ -294,14 +342,10 @@ def compute_mixmax_spark_blocking_local(
             # to ensure we lag the decoys to "come after" the block where they're recorded!
             alt_n_z = decs[i - 1] if i > 0 else 0
 
-            alt_n_z_le_z = n_z_lt[i - 1]
-            alt_sigma_p_hat = 0.0
-            for _ in np.arange(0, alt_n_z):
-                alt_n_z_le_z += 1
-                alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
-                    pi1 * alt_n_z_le_z
-                )
-                alt_sigma_p_hat += min(1.0, max(0.0, alt_est_pct_lt_z))
+            alt_n_z_le_z = int(n_z_lt[i - 1])
+            alt_sigma_p_hat = _sigma_p_hat_range(
+                alt_n_z_le_z, int(alt_n_z), float(alt_n_w_le_z), pi0, pi1
+            )
 
             alt_e1_cum += alt_sigma_p_hat * pi1
 
