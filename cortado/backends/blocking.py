@@ -185,8 +185,6 @@ def compute_mixmax_spark_blocking_local(
 
     assert 0 <= pi0 < 1, f"pi_0 out of range: {pi0}"
 
-    pi1 = 1.0 - pi0
-
     score_column = (
         score_column
         if isinstance(score_column, _Col)
@@ -213,132 +211,13 @@ def compute_mixmax_spark_blocking_local(
     # Sort best to worst
     pd_blocks.sort_values("__max_score", ascending=desc, inplace=True)
 
-    @_njit
-    def calculate_mixmax_qval_blocked(score, tgts, decs):
-        # Step 1: Compute histograms over blocks
-        # assert len(score) == len(tgts) == len(decs)
-
-        n_w_lt = _np.zeros(len(decs))  # histogram for N_{w<=z}
-        n_z_lt = _np.zeros(len(decs))  # histogram for N_{z<=z}
-
-        n_w_lt[-1] = 0
-        n_z_lt[-1] = 0
-
-        for j in range(len(decs) - 2, -1, -1):
-            # We can linearly compute this because all blocks are assumed to
-            # have distinct scores; in the general impl you have to account
-            # for ties by (possibly) looking ahead.
-            n_w_lt[j] = n_w_lt[j + 1] + tgts[j + 1]
-            n_z_lt[j] = n_z_lt[j + 1] + decs[j + 1]
-
-        # Step 2: Use the histograms to compute key values underlying the calculation.
-        # We only calculate these values once per block, so we need to estimate the result of
-        # visiting multiple decoys, then multiple targets. It's critical here to pay attention
-        # to boundary conditions and off-by-one errors, as these could affect the error bounds
-        # of this rough estimate.
-
-        fdr = np.zeros(len(tgts))
-        alt_fdr = np.zeros(len(tgts))
-
-        e1_cum = 0.0
-        alt_e1_cum = 0.0
-
-        n_w_ge_w = 0
-        n_z_ge_w = 0
-        alt_n_w_ge_w = 0
-        alt_n_z_ge_w = 0
-
-        for i in range(0, len(tgts)):
-            # Counts in the ith block
-            n_w = tgts[i]
-            n_z = decs[i]
-
-            # Conservatively, assume that all the decoys in the block have the best score, and all
-            # the targets have the worst score.
-
-            # Total less than or equal to this block's decoys assuming
-            # this block's targets are less than all its decoys
-            n_w_le_z = n_w_lt[i] + n_w
-
-            # Count all this block's decoys one-by-one to get a better
-            # estimate of sigma_p_hat.
-            n_z_le_z = n_z_lt[i]
-            sigma_p_hat = 0.0
-            for _ in np.arange(0, n_z):
-                n_z_le_z += 1
-                est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
-                sigma_p_hat += min(1.0, max(0.0, est_pct_lt_z))
-
-            e1_cum += sigma_p_hat * pi1
-
-            n_z_ge_w += n_z  # assuming this block's targets are less than all its decoys
-
-            if n_w > 0:
-                # Give most conservative interpretation of this block by dividing by n_w_ge_w + 1,
-                # then accumulating the full n_w targets after this
-                fdr[i] = min(1.0, (pi0 * n_z_ge_w + e1_cum) / (n_w_ge_w + 1))
-            else:
-                fdr[i] = 1.0
-
-            n_w_ge_w += n_w  # assuming this block's targets are all equal
-
-            # Alternatively, assume that all the targets in the block have the best score, and all
-            # the decoys have the worst score.
-
-            # Total less than or equal to the previous block's decoys (which are only being accounted
-            # for with these targets, under the alternative anti-conservative assumption).
-            # (assuming each block's targets are greater than all its decoys)
-            alt_n_w_le_z = n_w_lt[i]
-
-            # Important! The number of decoys counted in this block needs to be decs[i - 1]
-            # to ensure we lag the decoys to "come after" the block where they're recorded!
-            alt_n_z = decs[i - 1] if i > 0 else 0
-
-            alt_n_z_le_z = n_z_lt[i - 1]
-            alt_sigma_p_hat = 0.0
-            for _ in np.arange(0, alt_n_z):
-                alt_n_z_le_z += 1
-                alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
-                    pi1 * alt_n_z_le_z
-                )
-                alt_sigma_p_hat += min(1.0, max(0.0, alt_est_pct_lt_z))
-
-            alt_e1_cum += alt_sigma_p_hat * pi1
-
-            alt_n_w_ge_w += n_w
-
-            # lagging cumulative sum
-            alt_n_z_ge_w += alt_n_z
-
-            if alt_n_w_ge_w > 0:
-                alt_fdr[i] = min(
-                    1.0, (pi0 * alt_n_z_ge_w + alt_e1_cum) / alt_n_w_ge_w
-                )
-            else:
-                alt_fdr[i] = 1.0
-
-        # This method requires worst-to-best sorting
-        qval = _fdr2qvalue(score[::-1], fdr[::-1])[::-1]
-        qval_lwr = _fdr2qvalue(score[::-1], alt_fdr[::-1])[::-1]
-
-        return (
-            [
-                "q-value",
-                "q-value_lwr",
-            ],
-            (
-                qval,
-                qval_lwr,
-            ),
-        )
-
     scores, tgts, decs = [
         pd_blocks[c].to_numpy()
         for c in ["__max_score", "__num_targets", "__num_decoys"]
     ]
 
     # Compute MixMax results for blocks -- multiple columns returned as ([names], [values])
-    cols, arrs = calculate_mixmax_qval_blocked(scores, tgts, decs)
+    cols, arrs = _calculate_mixmax_qval_blocked(scores, tgts, decs, pi0)
 
     # Compute PEPs for blocks
     _errprob_kwargs = dict(errprob_kwargs or dict())
@@ -390,6 +269,122 @@ def compute_mixmax_spark_blocking_local(
     ).drop("__block")
 
     return join_data
+
+
+@_njit
+def _calculate_mixmax_qval_blocked(score, tgts, decs, pi0):
+    """Compute MixMax q-value bounds for blocks ordered best to worst."""
+    pi1 = 1.0 - pi0
+
+    # Step 1: Compute histograms over blocks
+    # assert len(score) == len(tgts) == len(decs)
+
+    n_w_lt = _np.zeros(len(decs))  # histogram for N_{w<=z}
+    n_z_lt = _np.zeros(len(decs))  # histogram for N_{z<=z}
+
+    n_w_lt[-1] = 0
+    n_z_lt[-1] = 0
+
+    for j in range(len(decs) - 2, -1, -1):
+        # We can linearly compute this because all blocks are assumed to
+        # have distinct scores; in the general impl you have to account
+        # for ties by (possibly) looking ahead.
+        n_w_lt[j] = n_w_lt[j + 1] + tgts[j + 1]
+        n_z_lt[j] = n_z_lt[j + 1] + decs[j + 1]
+
+    # Step 2: Use the histograms to compute key values underlying the calculation.
+    # We only calculate these values once per block, so we need to estimate the result of
+    # visiting multiple decoys, then multiple targets. It's critical here to pay attention
+    # to boundary conditions and off-by-one errors, as these could affect the error bounds
+    # of this rough estimate.
+
+    fdr = np.zeros(len(tgts))
+    alt_fdr = np.zeros(len(tgts))
+
+    e1_cum = 0.0
+    alt_e1_cum = 0.0
+
+    n_w_ge_w = 0
+    n_z_ge_w = 0
+    alt_n_w_ge_w = 0
+    alt_n_z_ge_w = 0
+
+    for i in range(0, len(tgts)):
+        # Counts in the ith block
+        n_w = tgts[i]
+        n_z = decs[i]
+
+        # Conservatively, assume that all the decoys in the block have the best score, and all
+        # the targets have the worst score.
+
+        # Total less than or equal to this block's decoys assuming
+        # this block's targets are less than all its decoys
+        n_w_le_z = n_w_lt[i] + n_w
+
+        # Count all this block's decoys one-by-one to get a better
+        # estimate of sigma_p_hat.
+        n_z_le_z = n_z_lt[i]
+        sigma_p_hat = 0.0
+        for _ in np.arange(0, n_z):
+            n_z_le_z += 1
+            est_pct_lt_z = (n_w_le_z - pi0 * n_z_le_z) / (pi1 * n_z_le_z)
+            sigma_p_hat += min(1.0, max(0.0, est_pct_lt_z))
+
+        e1_cum += sigma_p_hat * pi1
+
+        n_z_ge_w += (
+            n_z  # assuming this block's targets are less than all its decoys
+        )
+
+        if n_w > 0:
+            # Include all targets after counting the block's decoys.
+            fdr[i] = min(1.0, (pi0 * n_z_ge_w + e1_cum) / (n_w_ge_w + n_w))
+        else:
+            fdr[i] = 1.0
+
+        n_w_ge_w += n_w  # assuming this block's targets are all equal
+
+        # Alternatively, assume that all the targets in the block have the best score, and all
+        # the decoys have the worst score.
+
+        # Process the previous block's decoys after its targets. Tying
+        # them maximizes Crema's inclusive decoy count for each one,
+        # minimizing their contribution to the lower bound.
+        alt_n_z = decs[i - 1] if i > 0 else 0
+        if alt_n_z:
+            alt_n_w_le_z = n_w_lt[i - 1]
+            alt_n_z_le_z = n_z_lt[i - 1] + alt_n_z
+            alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
+                pi1 * alt_n_z_le_z
+            )
+            alt_e1_cum += alt_n_z * pi1 * min(1.0, max(0.0, alt_est_pct_lt_z))
+
+        alt_n_w_ge_w += n_w
+
+        # lagging cumulative sum
+        alt_n_z_ge_w += alt_n_z
+
+        if alt_n_w_ge_w > 0:
+            alt_fdr[i] = min(
+                1.0, (pi0 * alt_n_z_ge_w + alt_e1_cum) / alt_n_w_ge_w
+            )
+        else:
+            alt_fdr[i] = 1.0
+
+    # This method requires worst-to-best sorting
+    qval = _fdr2qvalue(score[::-1], fdr[::-1])[::-1]
+    qval_lwr = _fdr2qvalue(score[::-1], alt_fdr[::-1])[::-1]
+
+    return (
+        [
+            "q-value",
+            "q-value_lwr",
+        ],
+        (
+            qval,
+            qval_lwr,
+        ),
+    )
 
 
 def apply_spark_blocking(
