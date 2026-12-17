@@ -19,6 +19,7 @@ import pandas as _pd
 from scipy.ndimage import uniform_filter1d as _uniform_filter1d
 from pyspark.sql import Column as _Col
 from pyspark.sql import functions as _fns
+from pyspark.sql import types as _types
 
 from pyspark.ml.feature import QuantileDiscretizer as _QuantileDiscretizer
 
@@ -376,7 +377,14 @@ def compute_mixmax_spark_blocking_local(
                 "errprob",
             ]
         ],
-        schema="__block int, `q-value` double, `q-value_lwr` double, errprob double",
+        schema=_types.StructType(
+            [
+                _types.StructField("__block", _types.IntegerType()),
+                _types.StructField("q-value", _types.DoubleType()),
+                _types.StructField("q-value_lwr", _types.DoubleType()),
+                _types.StructField("errprob", _types.DoubleType()),
+            ]
+        ),
         verifySchema=False,
     )
 

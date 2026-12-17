@@ -15,6 +15,7 @@ from crema.qvalues import (
 from pyspark.sql import (
     Column as _Column,
     functions as _fns,
+    types as _types,
 )
 
 from wheely.mammoth.proteins import (
@@ -110,17 +111,10 @@ def assign_protein_confidence(
 
     score_col_name = dset.data.select(score_column).columns[0]
 
-    from pyspark.sql.types import (
-        DoubleType as _DoubleType,
-        StringType as _StringType,
-        StructField as _StructField,
-        StructType as _StructType,
-    )
-
-    prot_schema = _StructType(
+    prot_schema = _types.StructType(
         [
-            _StructField(dset.protein_column, _StringType(), True),
-            _StructField("q-value", _DoubleType(), True),
+            _types.StructField(dset.protein_column, _types.StringType()),
+            _types.StructField("q-value", _types.DoubleType()),
         ]
     )
 
