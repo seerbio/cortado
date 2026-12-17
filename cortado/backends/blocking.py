@@ -347,25 +347,17 @@ def _calculate_mixmax_qval_blocked(score, tgts, decs, pi0):
         # Alternatively, assume that all the targets in the block have the best score, and all
         # the decoys have the worst score.
 
-        # Total less than or equal to the previous block's decoys (which are only being accounted
-        # for with these targets, under the alternative anti-conservative assumption).
-        # (assuming each block's targets are greater than all its decoys)
-        alt_n_w_le_z = n_w_lt[i - 1]
-
-        # Important! The number of decoys counted in this block needs to be decs[i - 1]
-        # to ensure we lag the decoys to "come after" the block where they're recorded!
+        # Process the previous block's decoys after its targets. Tying
+        # them maximizes Crema's inclusive decoy count for each one,
+        # minimizing their contribution to the lower bound.
         alt_n_z = decs[i - 1] if i > 0 else 0
-
-        alt_n_z_le_z = n_z_lt[i - 1]
-        alt_sigma_p_hat = 0.0
-        for _ in np.arange(0, alt_n_z):
-            alt_n_z_le_z += 1
+        if alt_n_z:
+            alt_n_w_le_z = n_w_lt[i - 1]
+            alt_n_z_le_z = n_z_lt[i - 1] + alt_n_z
             alt_est_pct_lt_z = (alt_n_w_le_z - pi0 * alt_n_z_le_z) / (
                 pi1 * alt_n_z_le_z
             )
-            alt_sigma_p_hat += min(1.0, max(0.0, alt_est_pct_lt_z))
-
-        alt_e1_cum += alt_sigma_p_hat * pi1
+            alt_e1_cum += alt_n_z * pi1 * min(1.0, max(0.0, alt_est_pct_lt_z))
 
         alt_n_w_ge_w += n_w
 

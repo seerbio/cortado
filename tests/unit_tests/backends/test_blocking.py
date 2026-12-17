@@ -22,7 +22,9 @@ def num_blocks(request):
     return request.param
 
 
-@pytest.fixture(params=[[(4, 1), (2, 0)], [(3, 0), (0, 2), (4, 1)]])
+@pytest.fixture(
+    params=[[(4, 1), (2, 0)], [(4, 2), (1, 0)], [(3, 0), (0, 2), (4, 1)]]
+)
 def blocks(request):
     """Target and decoy counts per block, best to worst."""
     return np.array(request.param).T
@@ -34,19 +36,20 @@ def test_mixmax_extreme_orderings(blocks, pi0):
     scores = np.arange(len(tgts), 0, -1)
     _, (upper, lower) = _calculate_mixmax_qval_blocked(scores, tgts, decs, pi0)
 
-    for bound, decoys_first in [(upper, True), (lower, False)]:
-        labels = []
-        for t, d in zip(tgts, decs):
-            targets, decoys = [True] * t, [False] * d
-            labels.extend(
-                decoys + targets if decoys_first else targets + decoys
-            )
+    # Crema expects scores and returns target q-values worst to best.
+    # Upper: distinct decoys above all targets in each block.
+    ranks = np.arange((tgts + decs).sum(), dtype=float)
+    target = np.concatenate(
+        [np.arange(t + d) < t for t, d in zip(tgts[::-1], decs[::-1])]
+    )
+    expected = calculate_mixmax_qval(ranks[target], ranks[~target], pi0)
+    np.testing.assert_allclose(np.repeat(upper, tgts), expected[::-1])
 
-        # Crema expects scores and returns target q-values worst to best.
-        target = np.array(labels[::-1])
-        ranks = np.arange(len(target), dtype=float)
-        expected = calculate_mixmax_qval(ranks[target], ranks[~target], pi0)
-        np.testing.assert_allclose(np.repeat(bound, tgts), expected[::-1])
+    # Lower: all decoys tied below the targets in their block.
+    targets = np.repeat(2 * scores, tgts)[::-1].astype(float)
+    decoys = np.repeat(2 * scores - 1, decs)[::-1].astype(float)
+    expected = calculate_mixmax_qval(targets, decoys, pi0)
+    np.testing.assert_allclose(np.repeat(lower, tgts), expected[::-1])
 
 
 def test_spark_blocking_mixmax(request, dataset_info, num_blocks):
