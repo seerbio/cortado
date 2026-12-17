@@ -118,15 +118,18 @@ def assign_protein_confidence(
         ]
     )
 
+    qvals = data[[dset.protein_column, "q-value"]]
+    qvals_spark = dset.data.sparkSession.createDataFrame(
+        qvals, schema=prot_schema, verifySchema=False
+    )
+    if (
+        qvals.memory_usage(index=False, deep=True).sum() <= 64 * 1024 * 1024
+    ):  # 64 MiB
+        qvals_spark = _fns.broadcast(qvals_spark)
+
     return ProteinConfidenceDataset(
         dset.data.join(
-            _fns.broadcast(
-                dset.data.sparkSession.createDataFrame(
-                    data[[dset.protein_column, "q-value"]],
-                    schema=prot_schema,
-                    verifySchema=False,
-                )
-            ),
+            qvals_spark,
             on=dset.protein_column,
             how="inner",  # if not all rows get q-values, exclude them
         ),
