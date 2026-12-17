@@ -350,7 +350,7 @@ def _calculate_mixmax_qval_blocked(score, tgts, decs, pi0):
         # Total less than or equal to the previous block's decoys (which are only being accounted
         # for with these targets, under the alternative anti-conservative assumption).
         # (assuming each block's targets are greater than all its decoys)
-        alt_n_w_le_z = n_w_lt[i]
+        alt_n_w_le_z = n_w_lt[i - 1]
 
         # Important! The number of decoys counted in this block needs to be decs[i - 1]
         # to ensure we lag the decoys to "come after" the block where they're recorded!
