@@ -274,9 +274,8 @@ def compute_mixmax_spark_blocking_local(
             n_z_ge_w += n_z  # assuming this block's targets are less than all its decoys
 
             if n_w > 0:
-                # Give most conservative interpretation of this block by dividing by n_w_ge_w + 1,
-                # then accumulating the full n_w targets after this
-                fdr[i] = min(1.0, (pi0 * n_z_ge_w + e1_cum) / (n_w_ge_w + 1))
+                # Include all targets after counting the block's decoys.
+                fdr[i] = min(1.0, (pi0 * n_z_ge_w + e1_cum) / (n_w_ge_w + n_w))
             else:
                 fdr[i] = 1.0
 
