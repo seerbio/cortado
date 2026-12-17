@@ -113,7 +113,7 @@ def assign_protein_confidence(
 
     prot_schema = _types.StructType(
         [
-            _types.StructField(dset.protein_column, _types.StringType()),
+            dset.data.schema[dset.protein_column],
             _types.StructField("q-value", _types.DoubleType()),
         ]
     )

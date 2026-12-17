@@ -3,6 +3,7 @@ These tests verify the confidence implementations function as expected
 """
 
 import logging
+from decimal import Decimal
 
 import numpy as np
 import polars as pl
@@ -131,3 +132,28 @@ def assert_valid_confidence(conf):
         if pi0 == 1.0:
             # if pi0 is 1, all q-values should be 1
             assert n_one == n_rows
+
+
+def test_decimal_protein_ids(spark_session):
+    # These keys would collide if the join compared them as doubles.
+    ids = [Decimal(2**53 + i) for i in range(4)]
+    dataset = ProteinDataset(
+        data=spark_session.createDataFrame(
+            [(key, i % 2 == 0, float(i)) for i, key in enumerate(ids)],
+            "protein_id decimal(20,0), target boolean, score double",
+        ),
+        protein_column="protein_id",
+        target_column="target",
+        score_columns=["score"],
+    )
+
+    conf = assign_protein_confidence(
+        dataset, score_column="score", method="tdc"
+    )
+
+    assert (
+        sorted(
+            row.protein_id for row in conf.data.select("protein_id").collect()
+        )
+        == ids
+    )
