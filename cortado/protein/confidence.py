@@ -15,6 +15,7 @@ from crema.qvalues import (
 from pyspark.sql import (
     Column as _Column,
     functions as _fns,
+    types as _types,
 )
 
 from wheely.mammoth.proteins import (
@@ -110,11 +111,25 @@ def assign_protein_confidence(
 
     score_col_name = dset.data.select(score_column).columns[0]
 
+    prot_schema = _types.StructType(
+        [
+            dset.data.schema[dset.protein_column],
+            _types.StructField("q-value", _types.DoubleType()),
+        ]
+    )
+
+    qvals = data[[dset.protein_column, "q-value"]]
+    qvals_spark = dset.data.sparkSession.createDataFrame(
+        qvals, schema=prot_schema, verifySchema=False
+    )
+    if (
+        qvals.memory_usage(index=False, deep=True).sum() <= 64 * 1024 * 1024
+    ):  # 64 MiB
+        qvals_spark = _fns.broadcast(qvals_spark)
+
     return ProteinConfidenceDataset(
         dset.data.join(
-            dset.data.sparkSession.createDataFrame(
-                data[[dset.protein_column, "q-value"]]
-            ),
+            qvals_spark,
             on=dset.protein_column,
             how="inner",  # if not all rows get q-values, exclude them
         ),
