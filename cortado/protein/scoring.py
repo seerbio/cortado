@@ -120,6 +120,19 @@ def score_proteins(
     qvalue_column = getattr(dset, "qvalue_column", None)
     errprob_column = getattr(dset, "errprob_column", None)
 
+    extra_meta_cols = [
+        *(getattr(dset, "spectrum_columns", None) or ()),
+        *(
+            c
+            for attr in (
+                "mz_column",
+                "rt_column",
+                "peaklist_column",
+                "ion_mobility_column",
+            )
+            if (c := getattr(dset, attr, None)) is not None
+        ),
+    ]
     structural_cols = list(
         dict.fromkeys(
             [
@@ -127,6 +140,7 @@ def score_proteins(
                 dset.peptide_column,
                 *(c for c in [dset.charge_column] if c is not None),
                 dset.target_column,
+                *(c for c in extra_meta_cols if c in dset.data.columns),
             ]
         )
     )
