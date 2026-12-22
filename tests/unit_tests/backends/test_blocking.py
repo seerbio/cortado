@@ -6,9 +6,11 @@ import numpy as np
 import pandas as pd
 import pyspark.sql
 import pytest
+from crema.qvalues import calculate_mixmax_qval
 
 from cortado.backends.crema import run_crema
 from cortado.backends.blocking import (
+    _calculate_mixmax_qval_blocked,
     compute_mixmax_spark_blocking_local,
 )
 
@@ -18,6 +20,36 @@ _ns = [2, 8, 128, 2048]
 @pytest.fixture(params=_ns)
 def num_blocks(request):
     return request.param
+
+
+@pytest.fixture(
+    params=[[(4, 1), (2, 0)], [(4, 2), (1, 0)], [(3, 0), (0, 2), (4, 1)]]
+)
+def blocks(request):
+    """Target and decoy counts per block, best to worst."""
+    return np.array(request.param).T
+
+
+@pytest.mark.parametrize("pi0", [0.1, 0.5, 0.9])
+def test_mixmax_extreme_orderings(blocks, pi0):
+    tgts, decs = blocks
+    scores = np.arange(len(tgts), 0, -1)
+    _, (upper, lower) = _calculate_mixmax_qval_blocked(scores, tgts, decs, pi0)
+
+    # Crema expects scores and returns target q-values worst to best.
+    # Upper: distinct decoys above all targets in each block.
+    ranks = np.arange((tgts + decs).sum(), dtype=float)
+    target = np.concatenate(
+        [np.arange(t + d) < t for t, d in zip(tgts[::-1], decs[::-1])]
+    )
+    expected = calculate_mixmax_qval(ranks[target], ranks[~target], pi0)
+    np.testing.assert_allclose(np.repeat(upper, tgts), expected[::-1])
+
+    # Lower: all decoys tied below the targets in their block.
+    targets = np.repeat(2 * scores, tgts)[::-1].astype(float)
+    decoys = np.repeat(2 * scores - 1, decs)[::-1].astype(float)
+    expected = calculate_mixmax_qval(targets, decoys, pi0)
+    np.testing.assert_allclose(np.repeat(lower, tgts), expected[::-1])
 
 
 def test_spark_blocking_mixmax(request, dataset_info, num_blocks):
