@@ -87,7 +87,7 @@ def _sigma_p_hat_range(
     mid_lo = k_one_hi + 1 if k_one_hi + 1 > lo else lo
     if k_pos_hi >= mid_lo:
         cnt = k_pos_hi - mid_lo + 1
-        if cnt <= 1000000:
+        if cnt <= 1000000 or pi1_v < 1e-2 or mid_lo <= 1000:
             for k in range(mid_lo, k_pos_hi + 1):
                 est = (n_w_le_z - pi0_v * float(k)) / (pi1_v * float(k))
                 if est > 1.0:
@@ -96,8 +96,26 @@ def _sigma_p_hat_range(
                     est = 0.0
                 res += est
         else:
-            h_diff = _harmonic_sum(k_pos_hi) - _harmonic_sum(mid_lo - 1)
-            res += (n_w_le_z * h_diff - pi0_v * float(cnt)) / pi1_v
+            # Compute H(k_pos_hi) - H(mid_lo - 1) via log1p so the Euler-
+            # Mascheroni constant and leading log terms do not cancel.
+            m = float(mid_lo - 1)
+            nf = float(k_pos_hi)
+            inv_n = 1.0 / nf
+            inv_m = 1.0 / m
+            inv_n2 = inv_n * inv_n
+            inv_m2 = inv_m * inv_m
+            h_diff = (
+                np.log1p(float(cnt) / m)
+                + 0.5 * (inv_n - inv_m)
+                - (inv_n2 * (1.0 / 12.0 - inv_n2 / 120.0))
+                + (inv_m2 * (1.0 / 12.0 - inv_m2 / 120.0))
+            )
+            mid_sum = (n_w_le_z * h_diff - pi0_v * float(cnt)) / pi1_v
+            if mid_sum < 0.0:
+                mid_sum = 0.0
+            elif mid_sum > float(cnt):
+                mid_sum = float(cnt)
+            res += mid_sum
     return res
 
 

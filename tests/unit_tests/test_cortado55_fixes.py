@@ -243,6 +243,19 @@ class TestCortado55Fixes(unittest.TestCase):
             )
             self.assertAlmostEqual(_harmonic_sum(n), expected, delta=1e-14)
 
+    def test_small_pi1_avoids_cancellation_and_matches_exact(self):
+        # Small pi1_v would cancel two large terms in the harmonic shortcut;
+        # verify exact-loop fallback matches numpy and never goes negative.
+        pi0 = 0.9999
+        pi1 = 1.0 - pi0
+        n_w_le_z = 2_000_000.0
+        a = 2_000_000
+        n_z = 1_200_000
+        got = _sigma_p_hat_range(a, n_z, n_w_le_z, pi0, pi1)
+        ref = _reference_sigma_p_hat(a, n_z, n_w_le_z, pi0, pi1)
+        self.assertGreaterEqual(got, 0.0)
+        self.assertAlmostEqual(got, ref, delta=1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()
