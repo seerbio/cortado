@@ -120,33 +120,52 @@ def score_proteins(
     qvalue_column = getattr(dset, "qvalue_column", None)
     errprob_column = getattr(dset, "errprob_column", None)
 
-    base_cols = list(
+    structural_cols = list(
         dict.fromkeys(
             [
                 dset.protein_column,
                 dset.peptide_column,
                 *(c for c in [dset.charge_column] if c is not None),
                 dset.target_column,
-                *(c for c in [qvalue_column, errprob_column] if c is not None),
             ]
         )
     )
-    if score_name in base_cols:
-        raise ValueError(
-            f"score_column alias {score_name!r} collides with structural or confidence column"
+    confidence_cols = list(
+        dict.fromkeys(
+            c for c in [qvalue_column, errprob_column] if c is not None
         )
-    # Preserve computed or aliased Column expressions under score_name without
-    # re-referencing score_name as an input column name.
+    )
+    base_cols = list(dict.fromkeys([*structural_cols, *confidence_cols]))
+
+    if score_name in structural_cols:
+        raise ValueError(
+            f"score_column alias {score_name!r} collides with structural column"
+        )
+
+    # Preserve structural and confidence columns intact. When a score
+    # expression shares a name with qvalue/errprob (including the default
+    # ConfidenceDataset path where score_column is dset.qvalues), project the
+    # score expression under a distinct collision-free internal name so the
+    # original confidence column is never duplicated or overwritten.
+    if score_name in confidence_cols:
+        rank_score_name = "__cortado_rank_score"
+        suffix = 0
+        while rank_score_name in base_cols:
+            suffix += 1
+            rank_score_name = f"__cortado_rank_score_{suffix}"
+    else:
+        rank_score_name = score_name
+
     proj_exprs = [
         *(_fns.col(c) for c in base_cols),
-        score_column.alias(score_name),
+        score_column.alias(rank_score_name),
     ]
     narrow_dset = dset.with_data(
         dset.data.select(*proj_exprs),
-        score_columns=[score_name],
+        score_columns=[rank_score_name],
     )
 
-    score_ref = _fns.col(f"`{score_name.replace('`', '``')}`")
+    score_ref = _fns.col(f"`{rank_score_name.replace('`', '``')}`")
     peps = _reduce_to_level(
         narrow_dset,
         level=f"{rollup_level}-only",
@@ -175,9 +194,7 @@ def score_proteins(
         agg_score_name = f"{'min' if desc else 'max'}_{score_name}"
 
         aggs.append(
-            (_fns.min if desc else _fns.max)(score_ref).alias(
-                agg_score_name
-            )
+            (_fns.min if desc else _fns.max)(score_ref).alias(agg_score_name)
         )
         scores.append(agg_score_name)
 

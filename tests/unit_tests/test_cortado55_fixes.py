@@ -99,8 +99,12 @@ class TestCortado55Fixes(unittest.TestCase):
         )
 
         # Default: no ResolvedHint(broadcast) in analyzed/logical plan
-        default_res = join_confidence_levels([psm_conf, pep_conf], ["psm", "peptide"])
-        default_plan = default_res.data._jdf.queryExecution().logical().toString()
+        default_res = join_confidence_levels(
+            [psm_conf, pep_conf], ["psm", "peptide"]
+        )
+        default_plan = (
+            default_res.data._jdf.queryExecution().logical().toString()
+        )
         self.assertNotIn("ResolvedHint", default_plan)
 
         # Opt-in: explicit broadcast hint applied
@@ -110,7 +114,10 @@ class TestCortado55Fixes(unittest.TestCase):
         bcast_plan = bcast_res.data._jdf.queryExecution().logical().toString()
         self.assertIn("ResolvedHint", bcast_plan)
 
-        rows = {r["peptide"]: r["combined-qvalue"] for r in default_res.data.collect()}
+        rows = {
+            r["peptide"]: r["combined-qvalue"]
+            for r in default_res.data.collect()
+        }
         self.assertAlmostEqual(rows["pepA"], 0.02)
         self.assertAlmostEqual(rows["pepB"], 0.05)
 
@@ -144,7 +151,9 @@ class TestCortado55Fixes(unittest.TestCase):
         )
 
         expr = fns.col("score") + fns.lit(1.0)
-        res = score_proteins(dset, rollup_level="peptide", score_column=expr, desc=False)
+        res = score_proteins(
+            dset, rollup_level="peptide", score_column=expr, desc=False
+        )
         rows = {r["protein"]: r.asDict() for r in res.data.collect()}
         expected_col = f"max_{df.select(expr).columns[0]}"
         self.assertIn(expected_col, rows["P1"])
@@ -153,12 +162,14 @@ class TestCortado55Fixes(unittest.TestCase):
 
         # Also test aliased expression overriding an existing column name
         aliased = (fns.col("score") * fns.lit(2.0)).alias("score")
-        res2 = score_proteins(dset, rollup_level="peptide", score_column=aliased, desc=False)
+        res2 = score_proteins(
+            dset, rollup_level="peptide", score_column=aliased, desc=False
+        )
         rows2 = {r["protein"]: r.asDict() for r in res2.data.collect()}
         self.assertAlmostEqual(rows2["P1"]["max_score"], 8.0)
 
-        # Colliding alias with structural/metadata column must raise ValueError
-        for bad_alias in ("protein", "peptide", "target"):
+        # Colliding alias with structural metadata column must raise ValueError
+        for bad_alias in ("protein", "peptide", "charge", "target"):
             with self.assertRaises(ValueError):
                 score_proteins(
                     dset,
@@ -167,10 +178,69 @@ class TestCortado55Fixes(unittest.TestCase):
                     desc=False,
                 )
 
+    def test_score_proteins_allows_confidence_columns_and_default_path(self):
+        schema = StructType(
+            [
+                StructField("protein", StringType(), True),
+                StructField("peptide", StringType(), True),
+                StructField("charge", IntegerType(), True),
+                StructField("target", BooleanType(), True),
+                StructField("qval", DoubleType(), True),
+                StructField("errprob", DoubleType(), True),
+            ]
+        )
+        df = self.spark.createDataFrame(
+            [
+                ("P1", "pepA", 2, True, 0.01, 0.05),
+                ("P1", "pepA", 2, True, 0.20, 0.50),
+                ("P2", "pepB", 2, False, 0.40, 0.80),
+            ],
+            schema=schema,
+        )
+        cdset = ConfidenceDataset(
+            df,
+            protein_column="protein",
+            protein_delim=";",
+            peptide_column="peptide",
+            charge_column="charge",
+            target_column="target",
+            qvalue_column="qval",
+            errprob_column="errprob",
+            score_columns=[],
+            spectrum_columns=[],
+        )
+
+        # Default ConfidenceDataset path (score_column=None -> dset.qvalues)
+        res_def = score_proteins(cdset, rollup_level="peptide")
+        rows_def = {r["protein"]: r.asDict() for r in res_def.data.collect()}
+        self.assertAlmostEqual(rows_def["P1"]["min_qvalue"], 0.01)
+        self.assertAlmostEqual(rows_def["P1"]["min_errprob"], 0.05)
+
+        # Explicit errprob ranking
+        res_err = score_proteins(
+            cdset, rollup_level="peptide", score_column="errprob", desc=True
+        )
+        rows_err = {r["protein"]: r.asDict() for r in res_err.data.collect()}
+        self.assertAlmostEqual(rows_err["P1"]["min_errprob"], 0.05)
+
+        # Computed expression aliased to qval must not overwrite original qval
+        res_alias = score_proteins(
+            cdset,
+            rollup_level="peptide",
+            score_column=(fns.lit(1.0) - fns.col("qval")).alias("qval"),
+            desc=False,
+        )
+        rows_alias = {
+            r["protein"]: r.asDict() for r in res_alias.data.collect()
+        }
+        self.assertAlmostEqual(rows_alias["P1"]["min_qvalue"], 0.01)
+
     def test_harmonic_sum_exact_for_small_endpoints(self):
         # Verify exactness for small n where asymptotic Euler-Maclaurin has >1e-5 error
         for n in (1, 2, 5, 10, 50, 999):
-            expected = float(np.sum(1.0 / np.arange(1, n + 1, dtype=np.float64)))
+            expected = float(
+                np.sum(1.0 / np.arange(1, n + 1, dtype=np.float64))
+            )
             self.assertAlmostEqual(_harmonic_sum(n), expected, delta=1e-14)
 
 
