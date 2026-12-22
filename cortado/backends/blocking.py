@@ -85,9 +85,21 @@ def _sigma_p_hat_range(
     else:
         k_pos_hi = hi
     mid_lo = k_one_hi + 1 if k_one_hi + 1 > lo else lo
+    # Handle any small prefix (k <= 1000) exactly in O(1) so the Euler-
+    # Maclaurin tail below always has m = mid_lo - 1 >= 1000.
+    if k_pos_hi >= mid_lo and mid_lo <= 1000:
+        prefix_hi = k_pos_hi if k_pos_hi < 1000 else 1000
+        for k in range(mid_lo, prefix_hi + 1):
+            est = (n_w_le_z - pi0_v * float(k)) / (pi1_v * float(k))
+            if est > 1.0:
+                est = 1.0
+            elif est < 0.0:
+                est = 0.0
+            res += est
+        mid_lo = prefix_hi + 1
     if k_pos_hi >= mid_lo:
         cnt = k_pos_hi - mid_lo + 1
-        if cnt <= 1000000 or pi1_v < 1e-2 or mid_lo <= 1000:
+        if cnt <= 1000000:
             for k in range(mid_lo, k_pos_hi + 1):
                 est = (n_w_le_z - pi0_v * float(k)) / (pi1_v * float(k))
                 if est > 1.0:
