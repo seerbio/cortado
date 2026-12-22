@@ -207,6 +207,8 @@ def _assign_confidence_mult_lvl(
     assert levels[0] == "psm"
     assert levels[1] in {"precursor", "peptide"}
 
+    broadcast_pep_conf = backend_kwargs.pop("broadcast_pep_conf", False)
+
     psm_conf = _assign_confidence(
         dset,
         score_column=score_column,
@@ -225,7 +227,11 @@ def _assign_confidence_mult_lvl(
         **backend_kwargs,
     )
 
-    return join_confidence_levels([psm_conf, pep_conf], levels)
+    return join_confidence_levels(
+        [psm_conf, pep_conf],
+        levels,
+        broadcast_pep_conf=broadcast_pep_conf,
+    )
 
 
 def join_confidence_levels(

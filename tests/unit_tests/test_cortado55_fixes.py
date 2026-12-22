@@ -157,6 +157,22 @@ class TestCortado55Fixes(unittest.TestCase):
         rows2 = {r["protein"]: r.asDict() for r in res2.data.collect()}
         self.assertAlmostEqual(rows2["P1"]["max_score"], 8.0)
 
+        # Colliding alias with structural/metadata column must raise ValueError
+        for bad_alias in ("protein", "peptide", "target"):
+            with self.assertRaises(ValueError):
+                score_proteins(
+                    dset,
+                    rollup_level="peptide",
+                    score_column=fns.col("score").alias(bad_alias),
+                    desc=False,
+                )
+
+    def test_harmonic_sum_exact_for_small_endpoints(self):
+        # Verify exactness for small n where asymptotic Euler-Maclaurin has >1e-5 error
+        for n in (1, 2, 5, 10, 50, 999):
+            expected = float(np.sum(1.0 / np.arange(1, n + 1, dtype=np.float64)))
+            self.assertAlmostEqual(_harmonic_sum(n), expected, delta=1e-14)
+
 
 if __name__ == "__main__":
     unittest.main()

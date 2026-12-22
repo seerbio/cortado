@@ -131,10 +131,14 @@ def score_proteins(
             ]
         )
     )
+    if score_name in base_cols:
+        raise ValueError(
+            f"score_column alias {score_name!r} collides with structural or confidence column"
+        )
     # Preserve computed or aliased Column expressions under score_name without
     # re-referencing score_name as an input column name.
     proj_exprs = [
-        *(_fns.col(c) for c in base_cols if c != score_name),
+        *(_fns.col(c) for c in base_cols),
         score_column.alias(score_name),
     ]
     narrow_dset = dset.with_data(

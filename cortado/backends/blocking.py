@@ -45,7 +45,12 @@ __all__ = [
 def _harmonic_sum(n: int) -> float:
     if n <= 0:
         return 0.0
-    # Euler-Maclaurin expansion for H_n, accurate to <1e-16 for n > 1e6
+    if n < 1000:
+        s = 0.0
+        for i in range(1, n + 1):
+            s += 1.0 / float(i)
+        return s
+    # Euler-Maclaurin expansion for H_n, accurate to <1e-16 for n >= 1000
     nf = float(n)
     inv_n = 1.0 / nf
     inv_n2 = inv_n * inv_n
