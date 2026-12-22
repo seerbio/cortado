@@ -41,6 +41,61 @@ __all__ = [
 ]
 
 
+@_njit
+def _harmonic_sum(n: int) -> float:
+    if n <= 0:
+        return 0.0
+    # Euler-Maclaurin expansion for H_n, accurate to <1e-16 for n > 1e6
+    nf = float(n)
+    inv_n = 1.0 / nf
+    inv_n2 = inv_n * inv_n
+    return (
+        np.log(nf)
+        + 0.5772156649015328606
+        + 0.5 * inv_n
+        - inv_n2 * (1.0 / 12.0 - inv_n2 * (1.0 / 120.0))
+    )
+
+
+@_njit
+def _sigma_p_hat_range(
+    a: int, n_z: int, n_w_le_z: float, pi0_v: float, pi1_v: float
+) -> float:
+    if n_z <= 0:
+        return 0.0
+    lo = a + 1
+    hi = a + n_z
+    # est(k) = (W - pi0*k)/(pi1*k) >= 1.0  <=>  k <= W
+    k_one_hi = int(np.floor(n_w_le_z))
+    if k_one_hi > hi:
+        k_one_hi = hi
+    res = 0.0
+    if k_one_hi >= lo:
+        res += float(k_one_hi - lo + 1)
+    # est(k) <= 0.0  <=>  pi0*k >= W
+    if pi0_v > 0.0:
+        k_pos_hi = int(np.floor(n_w_le_z / pi0_v))
+        if k_pos_hi > hi:
+            k_pos_hi = hi
+    else:
+        k_pos_hi = hi
+    mid_lo = k_one_hi + 1 if k_one_hi + 1 > lo else lo
+    if k_pos_hi >= mid_lo:
+        cnt = k_pos_hi - mid_lo + 1
+        if cnt <= 1000000:
+            for k in range(mid_lo, k_pos_hi + 1):
+                est = (n_w_le_z - pi0_v * float(k)) / (pi1_v * float(k))
+                if est > 1.0:
+                    est = 1.0
+                elif est < 0.0:
+                    est = 0.0
+                res += est
+        else:
+            h_diff = _harmonic_sum(k_pos_hi) - _harmonic_sum(mid_lo - 1)
+            res += (n_w_le_z * h_diff - pi0_v * float(cnt)) / pi1_v
+    return res
+
+
 def run_blocking_mixmax(
     dataset: _PsmDataset,
     score_column: _Union[str, _Col],
@@ -212,57 +267,6 @@ def compute_mixmax_spark_blocking_local(
 
     # Sort best to worst
     pd_blocks.sort_values("__max_score", ascending=desc, inplace=True)
-
-    @_njit
-    def _harmonic_sum(n: int) -> float:
-        if n <= 0:
-            return 0.0
-        # Euler-Maclaurin expansion for H_n, accurate to <1e-16 for n > 1e6
-        nf = float(n)
-        inv_n = 1.0 / nf
-        inv_n2 = inv_n * inv_n
-        return (
-            np.log(nf)
-            + 0.5772156649015328606
-            + 0.5 * inv_n
-            - inv_n2 * (1.0 / 12.0 - inv_n2 * (1.0 / 120.0))
-        )
-
-    @_njit
-    def _sigma_p_hat_range(a: int, n_z: int, n_w_le_z: float, pi0_v: float, pi1_v: float) -> float:
-        if n_z <= 0:
-            return 0.0
-        lo = a + 1
-        hi = a + n_z
-        # est(k) = (W - pi0*k)/(pi1*k) >= 1.0  <=>  k <= W
-        k_one_hi = int(np.floor(n_w_le_z))
-        if k_one_hi > hi:
-            k_one_hi = hi
-        res = 0.0
-        if k_one_hi >= lo:
-            res += float(k_one_hi - lo + 1)
-        # est(k) <= 0.0  <=>  pi0*k >= W
-        if pi0_v > 0.0:
-            k_pos_hi = int(np.floor(n_w_le_z / pi0_v))
-            if k_pos_hi > hi:
-                k_pos_hi = hi
-        else:
-            k_pos_hi = hi
-        mid_lo = k_one_hi + 1 if k_one_hi + 1 > lo else lo
-        if k_pos_hi >= mid_lo:
-            cnt = k_pos_hi - mid_lo + 1
-            if cnt <= 1000000:
-                for k in range(mid_lo, k_pos_hi + 1):
-                    est = (n_w_le_z - pi0_v * float(k)) / (pi1_v * float(k))
-                    if est > 1.0:
-                        est = 1.0
-                    elif est < 0.0:
-                        est = 0.0
-                    res += est
-            else:
-                h_diff = _harmonic_sum(k_pos_hi) - _harmonic_sum(mid_lo - 1)
-                res += (n_w_le_z * h_diff - pi0_v * float(cnt)) / pi1_v
-        return res
 
     @_njit
     def calculate_mixmax_qval_blocked(score, tgts, decs):

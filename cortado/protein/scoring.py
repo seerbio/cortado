@@ -120,27 +120,33 @@ def score_proteins(
     qvalue_column = getattr(dset, "qvalue_column", None)
     errprob_column = getattr(dset, "errprob_column", None)
 
-    needed_cols = list(
+    base_cols = list(
         dict.fromkeys(
             [
                 dset.protein_column,
                 dset.peptide_column,
                 *(c for c in [dset.charge_column] if c is not None),
                 dset.target_column,
-                score_name,
                 *(c for c in [qvalue_column, errprob_column] if c is not None),
             ]
         )
     )
+    # Preserve computed or aliased Column expressions under score_name without
+    # re-referencing score_name as an input column name.
+    proj_exprs = [
+        *(_fns.col(c) for c in base_cols if c != score_name),
+        score_column.alias(score_name),
+    ]
     narrow_dset = dset.with_data(
-        dset.data.select(*needed_cols),
+        dset.data.select(*proj_exprs),
         score_columns=[score_name],
     )
 
+    score_ref = _fns.col(f"`{score_name.replace('`', '``')}`")
     peps = _reduce_to_level(
         narrow_dset,
         level=f"{rollup_level}-only",
-        score_column=score_name,
+        score_column=score_ref,
         desc=desc,
     )
 
@@ -165,7 +171,7 @@ def score_proteins(
         agg_score_name = f"{'min' if desc else 'max'}_{score_name}"
 
         aggs.append(
-            (_fns.min if desc else _fns.max)(_fns.col(score_name)).alias(
+            (_fns.min if desc else _fns.max)(score_ref).alias(
                 agg_score_name
             )
         )
@@ -249,7 +255,7 @@ def score_proteins(
 
             confidence_kwargs = dict(
                 **confidence_kwargs,
-                score_column=conf_score,
+                score_column=_fns.col(f"`{conf_score.replace('`', '``')}`"),
                 desc=conf_desc,
             )
 

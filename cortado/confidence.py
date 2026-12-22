@@ -229,7 +229,10 @@ def _assign_confidence_mult_lvl(
 
 
 def join_confidence_levels(
-    confs: _Iterable[_ConfidenceDataset], levels: _Iterable[str]
+    confs: _Iterable[_ConfidenceDataset],
+    levels: _Iterable[str],
+    *,
+    broadcast_pep_conf: bool = False,
 ) -> _ConfidenceDataset:
     """
     Given 2 datasets with q-values estimated at different levels, join them to give a single
@@ -358,23 +361,25 @@ def join_confidence_levels(
                 expected_pep_errprob_semantic,
             )
 
+    pep_proj = pep_conf.data.select(
+        *[
+            pyspark.sql.functions.col(c).alias(f"__{c}")
+            for c in join_keys["right"]
+        ],
+        pep_conf.qvalues.alias(f"{levels[1]}-qvalue"),
+        *[
+            pyspark.sql.functions.col(c).alias(f"{levels[1]}-errprob")
+            for c in [pep_conf.errprob_column]
+            if c is not None
+        ],
+    )
+    if broadcast_pep_conf:
+        pep_proj = pyspark.sql.functions.broadcast(pep_proj)
+
     result = psm_conf.with_data(
         psm_conf.data.withColumnRenamed(psm_conf.qvalue_column, "psm-qvalue")
         .join(
-            pyspark.sql.functions.broadcast(
-                pep_conf.data.select(
-                    *[
-                        pyspark.sql.functions.col(c).alias(f"__{c}")
-                        for c in join_keys["right"]
-                    ],
-                    pep_conf.qvalues.alias(f"{levels[1]}-qvalue"),
-                    *[
-                        pyspark.sql.functions.col(c).alias(f"{levels[1]}-errprob")
-                        for c in [pep_conf.errprob_column]
-                        if c is not None
-                    ],
-                )
-            ),
+            pep_proj,
             on=cond,
             how="leftouter",
         )

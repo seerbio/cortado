@@ -1,0 +1,162 @@
+import logging
+import unittest
+
+import numpy as np
+from pyspark.sql import SparkSession, functions as fns
+from pyspark.sql.types import (
+    BooleanType,
+    DoubleType,
+    IntegerType,
+    StringType,
+    StructField,
+    StructType,
+)
+from wheely.mammoth import ConfidenceDataset, PsmDataset
+from wheely.mammoth.semantics import PEPTIDE_QVALUE, PSM_QVALUE
+
+from cortado.backends.blocking import _harmonic_sum, _sigma_p_hat_range
+from cortado.confidence import join_confidence_levels
+from cortado.protein.scoring import score_proteins
+
+
+def _reference_sigma_p_hat(
+    a: int, n_z: int, n_w_le_z: float, pi0_v: float, pi1_v: float
+) -> float:
+    ks = np.arange(a + 1, a + n_z + 1, dtype=np.float64)
+    est = (n_w_le_z - pi0_v * ks) / (pi1_v * ks)
+    return float(np.clip(est, 0.0, 1.0).sum())
+
+
+class TestCortado55Fixes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spark = (
+            SparkSession.builder.master("local[2]")
+            .appName("test-cortado-55")
+            .config("spark.driver.host", "127.0.0.1")
+            .config("spark.driver.bindAddress", "127.0.0.1")
+            .getOrCreate()
+        )
+        logging.getLogger("py4j").setLevel(logging.WARN)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.spark.stop()
+
+    def test_large_interval_harmonic_approximation_matches_exact(self):
+        # Crosses the 1,000,000-term threshold and both clamp transitions (est >= 1 and est <= 0)
+        pi0 = 0.6
+        pi1 = 0.4
+        n_w_le_z = 1_200_000.0
+        # k_one_hi = 1,200,000; k_pos_hi = 2,000,000; span a+1..a+n_z = 1,000,001..2,500,000
+        # Unclamped terms: 1,200,001..2,000,000? Make >1,000,000 unclamped terms:
+        a = 1_000_000
+        n_w_le_z = 1_500_000.0  # k_one_hi = 1,500,000; k_pos_hi = 2,500,000 -> 1,000,000 terms
+        n_w_le_z = 1_800_000.0  # k_one_hi = 1,800,000; k_pos_hi = 3,000,000 -> 1,200,000 unclamped terms
+        n_z = 2_400_000  # hi = 3,400,000 (covers below k_one_hi, full mid, above k_pos_hi)
+
+        got = _sigma_p_hat_range(a, n_z, n_w_le_z, pi0, pi1)
+        ref = _reference_sigma_p_hat(a, n_z, n_w_le_z, pi0, pi1)
+        self.assertAlmostEqual(got, ref, delta=1e-6)
+
+        # Boundary test starting right inside the unclamped region (no est>=1 clamp)
+        got2 = _sigma_p_hat_range(1_900_000, 1_050_000, n_w_le_z, pi0, pi1)
+        ref2 = _reference_sigma_p_hat(1_900_000, 1_050_000, n_w_le_z, pi0, pi1)
+        self.assertAlmostEqual(got2, ref2, delta=1e-6)
+
+        # Direct check on _harmonic_sum against numpy exact partial sum delta
+        ks = np.arange(1_000_001, 2_050_001, dtype=np.float64)
+        exact_diff = float((1.0 / ks).sum())
+        approx_diff = _harmonic_sum(2_050_000) - _harmonic_sum(1_000_000)
+        self.assertAlmostEqual(approx_diff, exact_diff, delta=1e-11)
+
+    def test_join_confidence_levels_does_not_force_broadcast_by_default(self):
+        psm_df = self.spark.createDataFrame(
+            [("pepA", True, 0.01), ("pepB", True, 0.05)],
+            schema=["peptide", "target", "qval"],
+        )
+        pep_df = self.spark.createDataFrame(
+            [("pepA", True, 0.02), ("pepB", True, 0.03)],
+            schema=["peptide", "target", "qval"],
+        )
+        psm_conf = ConfidenceDataset(
+            psm_df,
+            peptide_column="peptide",
+            target_column="target",
+            qvalue_column="qval",
+            score_columns=[],
+            spectrum_columns=[],
+            semantics={"qval": PSM_QVALUE},
+        )
+        pep_conf = ConfidenceDataset(
+            pep_df,
+            peptide_column="peptide",
+            target_column="target",
+            qvalue_column="qval",
+            score_columns=[],
+            spectrum_columns=[],
+            semantics={"qval": PEPTIDE_QVALUE},
+        )
+
+        # Default: no ResolvedHint(broadcast) in analyzed/logical plan
+        default_res = join_confidence_levels([psm_conf, pep_conf], ["psm", "peptide"])
+        default_plan = default_res.data._jdf.queryExecution().logical().toString()
+        self.assertNotIn("ResolvedHint", default_plan)
+
+        # Opt-in: explicit broadcast hint applied
+        bcast_res = join_confidence_levels(
+            [psm_conf, pep_conf], ["psm", "peptide"], broadcast_pep_conf=True
+        )
+        bcast_plan = bcast_res.data._jdf.queryExecution().logical().toString()
+        self.assertIn("ResolvedHint", bcast_plan)
+
+        rows = {r["peptide"]: r["combined-qvalue"] for r in default_res.data.collect()}
+        self.assertAlmostEqual(rows["pepA"], 0.02)
+        self.assertAlmostEqual(rows["pepB"], 0.05)
+
+    def test_score_proteins_preserves_computed_score_expression(self):
+        schema = StructType(
+            [
+                StructField("protein", StringType(), True),
+                StructField("peptide", StringType(), True),
+                StructField("charge", IntegerType(), True),
+                StructField("target", BooleanType(), True),
+                StructField("score", DoubleType(), True),
+            ]
+        )
+        df = self.spark.createDataFrame(
+            [
+                ("P1", "pepA", 2, True, 2.0),
+                ("P1", "pepB", 2, True, 4.0),
+                ("P2", "pepC", 2, False, 1.0),
+            ],
+            schema=schema,
+        )
+        dset = PsmDataset(
+            df,
+            protein_column="protein",
+            protein_delim=";",
+            peptide_column="peptide",
+            charge_column="charge",
+            target_column="target",
+            score_columns=["score"],
+            spectrum_columns=[],
+        )
+
+        expr = fns.col("score") + fns.lit(1.0)
+        res = score_proteins(dset, rollup_level="peptide", score_column=expr, desc=False)
+        rows = {r["protein"]: r.asDict() for r in res.data.collect()}
+        expected_col = f"max_{df.select(expr).columns[0]}"
+        self.assertIn(expected_col, rows["P1"])
+        self.assertAlmostEqual(rows["P1"][expected_col], 5.0)
+        self.assertAlmostEqual(rows["P2"][expected_col], 2.0)
+
+        # Also test aliased expression overriding an existing column name
+        aliased = (fns.col("score") * fns.lit(2.0)).alias("score")
+        res2 = score_proteins(dset, rollup_level="peptide", score_column=aliased, desc=False)
+        rows2 = {r["protein"]: r.asDict() for r in res2.data.collect()}
+        self.assertAlmostEqual(rows2["P1"]["max_score"], 8.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
