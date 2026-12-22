@@ -216,8 +216,30 @@ def _assign_confidence_mult_lvl(
         **backend_kwargs,
     )
 
+    score_col_name = (
+        score_column
+        if isinstance(score_column, str)
+        else dset.data.select(score_column).columns[0]
+    )
+    minimal_cols = list(
+        dict.fromkeys(
+            [
+                dset.target_column,
+                dset.peptide_column,
+                *dset.spectrum_columns,
+                *(c for c in [dset.charge_column] if c is not None),
+                score_col_name,
+            ]
+        )
+    )
+    narrow_dset = dset.with_data(
+        dset.data.select(*minimal_cols),
+        score_columns=[score_col_name],
+        protein_column=None,
+    )
+
     pep_conf = _assign_confidence(
-        dset,
+        narrow_dset,
         score_column=score_column,
         desc=desc,
         pep_fdr_type=f"{levels[1]}-only",
