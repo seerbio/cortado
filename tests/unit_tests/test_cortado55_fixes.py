@@ -98,12 +98,12 @@ class TestCortado55Fixes(unittest.TestCase):
             semantics={"qval": PEPTIDE_QVALUE},
         )
 
-        # Default: no ResolvedHint(broadcast) in analyzed/logical plan
+        # Default: no ResolvedHint(broadcast) in analyzed plan
         default_res = join_confidence_levels(
             [psm_conf, pep_conf], ["psm", "peptide"]
         )
         default_plan = (
-            default_res.data._jdf.queryExecution().logical().toString()
+            default_res.data._jdf.queryExecution().analyzed().toString()
         )
         self.assertNotIn("ResolvedHint", default_plan)
 
@@ -111,7 +111,7 @@ class TestCortado55Fixes(unittest.TestCase):
         bcast_res = join_confidence_levels(
             [psm_conf, pep_conf], ["psm", "peptide"], broadcast_pep_conf=True
         )
-        bcast_plan = bcast_res.data._jdf.queryExecution().logical().toString()
+        bcast_plan = bcast_res.data._jdf.queryExecution().analyzed().toString()
         self.assertIn("ResolvedHint", bcast_plan)
 
         rows = {
